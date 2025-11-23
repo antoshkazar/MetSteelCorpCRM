@@ -1,0 +1,280 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import {
+  SmeltingTaskEntity,
+  SmeltingTaskStatus,
+} from './entities/smelting-task.entity';
+import { FurnaceEntity } from '../furnaces/entities/furnace.entity';
+import { AlloyTypeEntity } from '../reference/entities/alloy-type.entity';
+import { UserEntity, UserRole } from '../users/entities/user.entity';
+import { CreateSmeltingTaskDto } from './dto/create-smelting-task.dto';
+import { UpdateSmeltingTaskDto } from './dto/update-smelting-task.dto';
+import { CompleteSmeltingTaskDto } from './dto/generate-billets.dto';
+import { BilletsService } from '../billets/billets.service';
+
+export interface AuthenticatedUser {
+  userId: string;
+  role: UserRole;
+}
+
+@Injectable()
+export class SmeltingTasksService {
+  constructor(
+    @InjectRepository(SmeltingTaskEntity)
+    private readonly tasksRepo: Repository<SmeltingTaskEntity>,
+    @InjectRepository(FurnaceEntity)
+    private readonly furnaceRepo: Repository<FurnaceEntity>,
+    @InjectRepository(AlloyTypeEntity)
+    private readonly alloyRepo: Repository<AlloyTypeEntity>,
+    @InjectRepository(UserEntity)
+    private readonly userRepo: Repository<UserEntity>,
+    private readonly billetsService: BilletsService,
+  ) {}
+
+  listTasks(): Promise<SmeltingTaskEntity[]> {
+    return this.tasksRepo.find({ order: { plannedStartAt: 'ASC' } });
+  }
+
+  async getTask(id: string): Promise<SmeltingTaskEntity> {
+    const task = await this.tasksRepo.findOne({ where: { id } });
+    if (!task) {
+      throw new NotFoundException('Smelting task not found');
+    }
+    return task;
+  }
+
+  async createTask(dto: CreateSmeltingTaskDto): Promise<SmeltingTaskEntity> {
+    const furnace = await this.loadFurnace(dto.furnaceId);
+    const alloy = await this.loadAlloy(dto.alloyTypeId);
+    const responsibleUser = await this.loadUser(dto.responsibleUserId);
+    this.assertAlloySupported(furnace, alloy.id);
+    this.assertCapacity(furnace, dto.plannedVolumeM3, dto.plannedMassKg);
+
+    const { start, end } = this.parseInterval(
+      dto.plannedStartAt,
+      dto.plannedEndAt,
+    );
+
+    const entity = this.tasksRepo.create({
+      furnace,
+      alloyType: alloy,
+      responsibleUser,
+      plannedVolumeM3: dto.plannedVolumeM3,
+      plannedMassKg: dto.plannedMassKg,
+      plannedStartAt: start,
+      plannedEndAt: end,
+      status: dto.status ?? SmeltingTaskStatus.PLANNED,
+      notes: dto.notes,
+    });
+    return this.tasksRepo.save(entity);
+  }
+
+  async updateTask(
+    id: string,
+    dto: UpdateSmeltingTaskDto,
+  ): Promise<SmeltingTaskEntity> {
+    const task = await this.getTask(id);
+
+    if (dto.furnaceId) {
+      task.furnace = await this.loadFurnace(dto.furnaceId);
+    }
+    if (dto.alloyTypeId) {
+      task.alloyType = await this.loadAlloy(dto.alloyTypeId);
+    }
+    if (dto.responsibleUserId) {
+      task.responsibleUser = await this.loadUser(dto.responsibleUserId);
+    }
+    if (dto.plannedVolumeM3 !== undefined) {
+      task.plannedVolumeM3 = dto.plannedVolumeM3;
+    }
+    if (dto.plannedMassKg !== undefined) {
+      task.plannedMassKg = dto.plannedMassKg;
+    }
+    if (dto.plannedStartAt || dto.plannedEndAt) {
+      const start = dto.plannedStartAt
+        ? new Date(dto.plannedStartAt)
+        : task.plannedStartAt;
+      const end = dto.plannedEndAt
+        ? new Date(dto.plannedEndAt)
+        : task.plannedEndAt;
+      this.validateInterval(start, end);
+      task.plannedStartAt = start;
+      task.plannedEndAt = end;
+    }
+    if (dto.status) task.status = dto.status;
+    if (dto.notes !== undefined) task.notes = dto.notes;
+
+    this.assertAlloySupported(task.furnace, task.alloyType.id);
+    this.assertCapacity(task.furnace, task.plannedVolumeM3, task.plannedMassKg);
+
+    return this.tasksRepo.save(task);
+  }
+
+  async deleteTask(id: string): Promise<void> {
+    const result = await this.tasksRepo.delete(id);
+    if (!result.affected) {
+      throw new NotFoundException('Smelting task not found');
+    }
+  }
+
+  async startTask(
+    id: string,
+    user: AuthenticatedUser,
+  ): Promise<SmeltingTaskEntity> {
+    const task = await this.getTask(id);
+    this.assertStatusChangePermission(task, user);
+    if (task.status !== SmeltingTaskStatus.PLANNED) {
+      throw new BadRequestException('Task must be in PLANNED status to start');
+    }
+    task.status = SmeltingTaskStatus.IN_PROGRESS;
+    task.actualStartAt = task.actualStartAt ?? new Date();
+    return this.tasksRepo.save(task);
+  }
+
+  async completeTask(
+    id: string,
+    user: AuthenticatedUser,
+    dto?: CompleteSmeltingTaskDto,
+  ): Promise<SmeltingTaskEntity> {
+    const task = await this.getTask(id);
+    this.assertStatusChangePermission(task, user);
+    if (task.status !== SmeltingTaskStatus.IN_PROGRESS) {
+      throw new BadRequestException('Only IN_PROGRESS tasks can be completed');
+    }
+    task.status = SmeltingTaskStatus.COMPLETED;
+    task.actualEndAt = new Date();
+    if (!task.actualStartAt) {
+      task.actualStartAt = task.actualEndAt;
+    }
+    const saved = await this.tasksRepo.save(task);
+    if (dto?.billets?.length) {
+      await this.billetsService.createBilletsForTask(saved, dto.billets);
+    }
+    return saved;
+  }
+
+  async cancelTask(
+    id: string,
+    user: AuthenticatedUser,
+  ): Promise<SmeltingTaskEntity> {
+    const task = await this.getTask(id);
+    this.assertStatusChangePermission(task, user);
+    if (
+      task.status === SmeltingTaskStatus.COMPLETED ||
+      task.status === SmeltingTaskStatus.CANCELLED
+    ) {
+      throw new BadRequestException('Task is already finished');
+    }
+    task.status = SmeltingTaskStatus.CANCELLED;
+    task.actualEndAt = new Date();
+    return this.tasksRepo.save(task);
+  }
+
+  async findConflicts(
+    furnaceId: string,
+    from: Date,
+    to: Date,
+  ): Promise<SmeltingTaskEntity[]> {
+    if (
+      Number.isNaN(from.getTime()) ||
+      Number.isNaN(to.getTime()) ||
+      from >= to
+    ) {
+      throw new BadRequestException('Invalid time range');
+    }
+    return this.tasksRepo
+      .createQueryBuilder('task')
+      .leftJoinAndSelect('task.furnace', 'furnace')
+      .leftJoinAndSelect('task.alloyType', 'alloy')
+      .leftJoinAndSelect('task.responsibleUser', 'responsible')
+      .where('task.furnace_id = :furnaceId', { furnaceId })
+      .andWhere('(task.plannedStartAt < :to AND task.plannedEndAt > :from)', {
+        from,
+        to,
+      })
+      .orderBy('task.plannedStartAt', 'ASC')
+      .getMany();
+  }
+
+  private async loadFurnace(id: string): Promise<FurnaceEntity> {
+    const furnace = await this.furnaceRepo.findOne({ where: { id } });
+    if (!furnace) {
+      throw new NotFoundException('Furnace not found');
+    }
+    return furnace;
+  }
+
+  private async loadAlloy(id: string): Promise<AlloyTypeEntity> {
+    const alloy = await this.alloyRepo.findOne({ where: { id } });
+    if (!alloy) {
+      throw new NotFoundException('Alloy type not found');
+    }
+    return alloy;
+  }
+
+  private async loadUser(id: string): Promise<UserEntity> {
+    const user = await this.userRepo.findOne({ where: { id } });
+    if (!user) {
+      throw new NotFoundException('Responsible user not found');
+    }
+    return user;
+  }
+
+  private parseInterval(startIso: string, endIso: string) {
+    const start = new Date(startIso);
+    const end = new Date(endIso);
+    this.validateInterval(start, end);
+    return { start, end };
+  }
+
+  private validateInterval(start: Date, end: Date) {
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+      throw new BadRequestException('Invalid date values');
+    }
+    if (start >= end) {
+      throw new BadRequestException('Planned end must be after start');
+    }
+  }
+
+  private assertAlloySupported(furnace: FurnaceEntity, alloyId: string) {
+    const supported = furnace.supportedAlloyTypes.some(
+      (alloy) => alloy.id === alloyId,
+    );
+    if (!supported) {
+      throw new BadRequestException(
+        `Furnace ${furnace.name} does not support the selected alloy`,
+      );
+    }
+  }
+
+  private assertCapacity(furnace: FurnaceEntity, volume: number, mass: number) {
+    if (volume > Number(furnace.maxVolumeM3)) {
+      throw new BadRequestException(
+        `Planned volume exceeds furnace capacity (${furnace.maxVolumeM3} m3)`,
+      );
+    }
+    if (mass > Number(furnace.maxMassKg)) {
+      throw new BadRequestException(
+        `Planned mass exceeds furnace capacity (${furnace.maxMassKg} kg)`,
+      );
+    }
+  }
+
+  private assertStatusChangePermission(
+    task: SmeltingTaskEntity,
+    user: AuthenticatedUser,
+  ) {
+    if (
+      user.role === UserRole.FURNACE_OPERATOR &&
+      task.responsibleUser.id !== user.userId
+    ) {
+      throw new ForbiddenException('You can only update tasks assigned to you');
+    }
+  }
+}

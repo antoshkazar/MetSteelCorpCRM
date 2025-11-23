@@ -1,0 +1,609 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { In, Repository } from 'typeorm';
+import { WarehouseEntity } from './entities/warehouse.entity';
+import { WarehouseZoneEntity } from './entities/warehouse-zone.entity';
+import {
+  WarehouseCellEntity,
+  WarehouseCellStatus,
+} from './entities/warehouse-cell.entity';
+import { PlacementHistoryEntity } from './entities/placement-history.entity';
+import { CreateWarehouseDto } from './dto/create-warehouse.dto';
+import { UpdateWarehouseDto } from './dto/update-warehouse.dto';
+import { CreateWarehouseZoneDto } from './dto/create-warehouse-zone.dto';
+import { UpdateWarehouseZoneDto } from './dto/update-warehouse-zone.dto';
+import { CreateWarehouseCellDto } from './dto/create-warehouse-cell.dto';
+import { UpdateWarehouseCellDto } from './dto/update-warehouse-cell.dto';
+import { PlaceBilletDto, MoveBilletToZoneDto } from './dto/place-billet.dto';
+import { BilletsService } from '../billets/billets.service';
+import { BilletEntity, BilletStatus } from '../billets/entities/billet.entity';
+import { UserEntity } from '../users/entities/user.entity';
+import { PlacementSuggestionRequestDto } from './dto/placement-suggestion-request.dto';
+import { PlacementSuggestionResponseDto } from './dto/placement-suggestion-response.dto';
+import {
+  BilletPlacementSuggestion,
+  PlacementCoordinates,
+} from './interfaces/billet-placement-suggestion.interface';
+import { CellUtilizationSummary } from './interfaces/cell-utilization.interface';
+
+export interface AuthUser {
+  userId: string;
+}
+
+interface CellPlacementState {
+  cell: WarehouseCellEntity;
+  freeMassKg: number;
+  maxMassKg: number;
+  freeVolumeMm3: number;
+  totalVolumeMm3: number;
+  cursorX: number;
+  cursorY: number;
+  cursorZ: number;
+  rowMaxWidth: number;
+  layerMaxHeight: number;
+  placedCount: number;
+}
+
+@Injectable()
+export class WarehousesService {
+  constructor(
+    @InjectRepository(WarehouseEntity)
+    private readonly warehouseRepo: Repository<WarehouseEntity>,
+    @InjectRepository(WarehouseZoneEntity)
+    private readonly zoneRepo: Repository<WarehouseZoneEntity>,
+    @InjectRepository(WarehouseCellEntity)
+    private readonly cellRepo: Repository<WarehouseCellEntity>,
+    @InjectRepository(PlacementHistoryEntity)
+    private readonly historyRepo: Repository<PlacementHistoryEntity>,
+    @InjectRepository(BilletEntity)
+    private readonly billetRepo: Repository<BilletEntity>,
+    @InjectRepository(UserEntity)
+    private readonly userRepo: Repository<UserEntity>,
+    private readonly billetsService: BilletsService,
+  ) {}
+
+  listWarehouses(): Promise<WarehouseEntity[]> {
+    return this.warehouseRepo.find({
+      order: { name: 'ASC' },
+      relations: ['zones'],
+    });
+  }
+
+  async getWarehouse(id: string): Promise<WarehouseEntity> {
+    const warehouse = await this.warehouseRepo.findOne({
+      where: { id },
+      relations: ['zones'],
+    });
+    if (!warehouse) {
+      throw new NotFoundException('Warehouse not found');
+    }
+    return warehouse;
+  }
+
+  async createWarehouse(dto: CreateWarehouseDto): Promise<WarehouseEntity> {
+    const entity = this.warehouseRepo.create(dto);
+    return this.warehouseRepo.save(entity);
+  }
+
+  async updateWarehouse(
+    id: string,
+    dto: UpdateWarehouseDto,
+  ): Promise<WarehouseEntity> {
+    const warehouse = await this.getWarehouse(id);
+    Object.assign(warehouse, dto);
+    return this.warehouseRepo.save(warehouse);
+  }
+
+  async deleteWarehouse(id: string): Promise<void> {
+    const res = await this.warehouseRepo.delete(id);
+    if (!res.affected) {
+      throw new NotFoundException('Warehouse not found');
+    }
+  }
+
+  async createZone(
+    warehouseId: string,
+    dto: CreateWarehouseZoneDto,
+  ): Promise<WarehouseZoneEntity> {
+    const warehouse = await this.getWarehouse(warehouseId);
+    const zone = this.zoneRepo.create({
+      ...dto,
+      warehouse,
+    });
+    return this.zoneRepo.save(zone);
+  }
+
+  async listZones(warehouseId: string): Promise<WarehouseZoneEntity[]> {
+    await this.getWarehouse(warehouseId);
+    return this.zoneRepo.find({
+      where: { warehouse: { id: warehouseId } as WarehouseEntity },
+      relations: ['warehouse'],
+      order: { code: 'ASC' },
+    });
+  }
+
+  async getZone(id: string): Promise<WarehouseZoneEntity> {
+    const zone = await this.zoneRepo.findOne({ where: { id } });
+    if (!zone) throw new NotFoundException('Zone not found');
+    return zone;
+  }
+
+  async updateZone(
+    id: string,
+    dto: UpdateWarehouseZoneDto,
+  ): Promise<WarehouseZoneEntity> {
+    const zone = await this.getZone(id);
+    Object.assign(zone, dto);
+    return this.zoneRepo.save(zone);
+  }
+
+  async deleteZone(id: string): Promise<void> {
+    const res = await this.zoneRepo.delete(id);
+    if (!res.affected) throw new NotFoundException('Zone not found');
+  }
+
+  async createCell(
+    zoneId: string,
+    dto: CreateWarehouseCellDto,
+  ): Promise<WarehouseCellEntity> {
+    const zone = await this.getZone(zoneId);
+    const cell = this.cellRepo.create({
+      ...dto,
+      zone,
+      currentLoadKg: 0,
+      currentVolumeM3: 0,
+    });
+    return this.cellRepo.save(cell);
+  }
+
+  async getCell(id: string): Promise<WarehouseCellEntity> {
+    const cell = await this.cellRepo.findOne({ where: { id } });
+    if (!cell) throw new NotFoundException('Cell not found');
+    return cell;
+  }
+
+  async updateCell(
+    id: string,
+    dto: UpdateWarehouseCellDto,
+  ): Promise<WarehouseCellEntity> {
+    const cell = await this.getCell(id);
+    Object.assign(cell, dto);
+    return this.cellRepo.save(cell);
+  }
+
+  async deleteCell(id: string): Promise<void> {
+    const res = await this.cellRepo.delete(id);
+    if (!res.affected) throw new NotFoundException('Cell not found');
+  }
+
+  async listCellContents(cellId: string): Promise<BilletEntity[]> {
+    await this.getCell(cellId);
+    return this.billetRepo.find({
+      where: { currentCell: { id: cellId } as WarehouseCellEntity },
+      relations: ['currentZone', 'currentCell'],
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  async listZoneContents(zoneId: string): Promise<BilletEntity[]> {
+    await this.getZone(zoneId);
+    return this.billetRepo.find({
+      where: {
+        currentZone: { id: zoneId } as WarehouseZoneEntity,
+      },
+      relations: ['currentZone', 'currentCell'],
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  async placeBilletInCell(
+    cellId: string,
+    dto: PlaceBilletDto,
+    user: AuthUser,
+  ): Promise<BilletEntity> {
+    const cell = await this.getCell(cellId);
+    const billet = await this.billetsService.getById(dto.billetId);
+    const fromCell = billet.currentCell;
+    const fromZone = billet.currentZone;
+
+    if (fromCell && fromCell.id === cellId) {
+      throw new BadRequestException('Billet already in this cell');
+    }
+
+    this.ensureCellCapacity(cell, billet, fromCell);
+
+    await this.adjustCellLoad(
+      fromCell,
+      -billet.massKg,
+      -this.calcBilletVolume(billet),
+    );
+    await this.adjustCellLoad(
+      cell,
+      billet.massKg,
+      this.calcBilletVolume(billet),
+    );
+
+    billet.currentCell = cell;
+    billet.currentZone = cell.zone;
+    billet.positionXmm = dto.positionXmm ?? 0;
+    billet.positionYmm = dto.positionYmm ?? 0;
+    billet.positionZmm = dto.positionZmm ?? 0;
+    billet.status = BilletStatus.ON_WAREHOUSE;
+    const savedBillet = await this.billetRepo.save(billet);
+
+    await this.saveHistory(savedBillet, {
+      fromCell,
+      fromZone,
+      toCell: cell,
+      toZone: cell.zone,
+      userId: user.userId,
+      comment: dto.comment,
+      toPositionX: savedBillet.positionXmm ?? null,
+      toPositionY: savedBillet.positionYmm ?? null,
+      toPositionZ: savedBillet.positionZmm ?? null,
+    });
+
+    return savedBillet;
+  }
+
+  async moveBilletToZone(
+    zoneId: string,
+    dto: MoveBilletToZoneDto,
+    user: AuthUser,
+  ): Promise<BilletEntity> {
+    const zone = await this.getZone(zoneId);
+    const billet = await this.billetsService.getById(dto.billetId);
+    const fromCell = billet.currentCell;
+    const fromZone = billet.currentZone;
+
+    await this.adjustCellLoad(
+      fromCell,
+      -billet.massKg,
+      -this.calcBilletVolume(billet),
+    );
+
+    billet.currentZone = zone;
+    billet.currentCell = null;
+    billet.positionXmm = null;
+    billet.positionYmm = null;
+    billet.positionZmm = null;
+    const savedBillet = await this.billetRepo.save(billet);
+
+    await this.saveHistory(savedBillet, {
+      fromCell,
+      fromZone,
+      toCell: null,
+      toZone: zone,
+      userId: user.userId,
+      comment: dto.comment,
+      toPositionX: null,
+      toPositionY: null,
+      toPositionZ: null,
+    });
+
+    return savedBillet;
+  }
+
+  async getPlacementHistory(
+    billetId: string,
+  ): Promise<PlacementHistoryEntity[]> {
+    return this.historyRepo.find({
+      where: { billet: { id: billetId } as BilletEntity },
+      relations: ['fromZone', 'toZone', 'fromCell', 'toCell', 'user'],
+      order: { timestamp: 'DESC' },
+    });
+  }
+
+  async suggestPlacement(
+    dto: PlacementSuggestionRequestDto,
+  ): Promise<PlacementSuggestionResponseDto> {
+    if (!dto.zoneId && !dto.warehouseId) {
+      throw new BadRequestException('zoneId or warehouseId is required');
+    }
+
+    const billets = await this.billetRepo.find({
+      where: { id: In(dto.billetIds) },
+    });
+
+    if (!billets.length) {
+      throw new NotFoundException('No billets found for provided ids');
+    }
+
+    const cells = await this.loadCellsForSuggestion(dto);
+    if (!cells.length) {
+      throw new NotFoundException('No cells available for placement');
+    }
+
+    const cellStates = cells
+      .filter(
+        (cell) =>
+          cell.status !== WarehouseCellStatus.BLOCKED &&
+          Number(cell.maxLoadKg ?? 0) > 0,
+      )
+      .map((cell) => this.createCellPlacementState(cell));
+
+    if (!cellStates.length) {
+      throw new NotFoundException('All cells are blocked or overloaded');
+    }
+
+    const sortedBillets = [...billets].sort(
+      (a, b) => this.calcBilletVolumeMm3(b) - this.calcBilletVolumeMm3(a),
+    );
+
+    const suggestions: BilletPlacementSuggestion[] = [];
+
+    for (const billet of sortedBillets) {
+      const state = cellStates.find((candidate) =>
+        this.canFitBilletInCell(billet, candidate),
+      );
+
+      if (!state) {
+        suggestions.push({
+          billetId: billet.id,
+          status: 'SKIPPED',
+          reason: 'No cell with enough capacity or geometry',
+        });
+        continue;
+      }
+
+      const position = this.tryPlaceBilletInCell(billet, state);
+      if (!position) {
+        suggestions.push({
+          billetId: billet.id,
+          status: 'SKIPPED',
+          reason: 'Unable to allocate coordinates in candidate cells',
+        });
+        continue;
+      }
+
+      suggestions.push({
+        billetId: billet.id,
+        status: 'PLACED',
+        cellId: state.cell.id,
+        position,
+      });
+    }
+
+    const cellUtilization = cellStates.map((state) => ({
+      cellId: state.cell.id,
+      loadUtilization:
+        state.maxMassKg === 0
+          ? 0
+          : Number((1 - state.freeMassKg / (state.maxMassKg || 1)).toFixed(3)),
+      volumeUtilization:
+        state.totalVolumeMm3 === 0
+          ? 0
+          : Number(
+              (1 - state.freeVolumeMm3 / (state.totalVolumeMm3 || 1)).toFixed(
+                3,
+              ),
+            ),
+      placedBillets: state.placedCount,
+    }));
+
+    const response = new PlacementSuggestionResponseDto();
+    response.suggestions = suggestions;
+    response.cellUtilization = cellUtilization as CellUtilizationSummary[];
+    return response;
+  }
+
+  private async loadCellsForSuggestion(
+    dto: PlacementSuggestionRequestDto,
+  ): Promise<WarehouseCellEntity[]> {
+    if (dto.zoneId) {
+      return this.cellRepo.find({
+        where: { zone: { id: dto.zoneId } as WarehouseZoneEntity },
+        relations: ['zone', 'zone.warehouse'],
+        order: { code: 'ASC' },
+      });
+    }
+
+    return this.cellRepo
+      .createQueryBuilder('cell')
+      .leftJoinAndSelect('cell.zone', 'zone')
+      .leftJoinAndSelect('zone.warehouse', 'warehouse')
+      .where('zone.warehouse_id = :warehouseId', {
+        warehouseId: dto.warehouseId,
+      })
+      .orderBy('zone.code', 'ASC')
+      .addOrderBy('cell.code', 'ASC')
+      .getMany();
+  }
+
+  private createCellPlacementState(
+    cell: WarehouseCellEntity,
+  ): CellPlacementState {
+    const maxMassKg = Number(cell.maxLoadKg ?? 0);
+    const totalVolumeMm3 =
+      Math.max(cell.lengthMm, 0) *
+      Math.max(cell.widthMm, 0) *
+      Math.max(cell.heightMm, 0);
+    const usedVolumeMm3 = Math.min(
+      Number(cell.currentVolumeM3 ?? 0) * 1_000_000_000,
+      totalVolumeMm3,
+    );
+
+    return {
+      cell,
+      maxMassKg,
+      freeMassKg: Math.max(maxMassKg - Number(cell.currentLoadKg ?? 0), 0),
+      totalVolumeMm3,
+      freeVolumeMm3: Math.max(totalVolumeMm3 - usedVolumeMm3, 0),
+      cursorX: 0,
+      cursorY: 0,
+      cursorZ: 0,
+      rowMaxWidth: 0,
+      layerMaxHeight: 0,
+      placedCount: 0,
+    };
+  }
+
+  private canFitBilletInCell(
+    billet: BilletEntity,
+    state: CellPlacementState,
+  ): boolean {
+    if (billet.massKg > state.freeMassKg) return false;
+    if (this.calcBilletVolumeMm3(billet) > state.freeVolumeMm3) return false;
+    const cell = state.cell;
+    return (
+      billet.lengthMm <= cell.lengthMm &&
+      billet.widthMm <= cell.widthMm &&
+      billet.heightMm <= cell.heightMm
+    );
+  }
+
+  private tryPlaceBilletInCell(
+    billet: BilletEntity,
+    state: CellPlacementState,
+  ): PlacementCoordinates | null {
+    if (!this.canFitBilletInCell(billet, state)) {
+      return null;
+    }
+
+    const position = this.findPositionForBillet(billet, state);
+    if (!position) {
+      return null;
+    }
+
+    const volumeMm3 = this.calcBilletVolumeMm3(billet);
+    state.freeMassKg = Math.max(state.freeMassKg - billet.massKg, 0);
+    state.freeVolumeMm3 = Math.max(state.freeVolumeMm3 - volumeMm3, 0);
+    state.placedCount += 1;
+    return position;
+  }
+
+  private findPositionForBillet(
+    billet: BilletEntity,
+    state: CellPlacementState,
+  ): PlacementCoordinates | null {
+    const cell = state.cell;
+    const length = billet.lengthMm;
+    const width = billet.widthMm;
+    const height = billet.heightMm;
+
+    const fitsAtCurrentCursor =
+      state.cursorX + length <= cell.lengthMm &&
+      state.cursorY + width <= cell.widthMm &&
+      state.cursorZ + height <= cell.heightMm;
+
+    if (fitsAtCurrentCursor) {
+      const position = {
+        xMm: state.cursorX,
+        yMm: state.cursorY,
+        zMm: state.cursorZ,
+      };
+      state.cursorX += length;
+      state.rowMaxWidth = Math.max(state.rowMaxWidth, width);
+      state.layerMaxHeight = Math.max(state.layerMaxHeight, height);
+      return position;
+    }
+
+    const canStartNewRow =
+      state.cursorY + (state.rowMaxWidth || width) + width <= cell.widthMm;
+    if (canStartNewRow && cell.widthMm > 0) {
+      state.cursorX = 0;
+      state.cursorY += state.rowMaxWidth || width;
+      state.rowMaxWidth = 0;
+      return this.findPositionForBillet(billet, state);
+    }
+
+    const canStartNewLayer =
+      state.cursorZ + (state.layerMaxHeight || height) + height <=
+      cell.heightMm;
+    if (canStartNewLayer && cell.heightMm > 0) {
+      state.cursorX = 0;
+      state.cursorY = 0;
+      state.cursorZ += state.layerMaxHeight || height;
+      state.rowMaxWidth = 0;
+      state.layerMaxHeight = 0;
+      return this.findPositionForBillet(billet, state);
+    }
+
+    return null;
+  }
+
+  private calcBilletVolumeMm3(billet: BilletEntity): number {
+    return billet.lengthMm * billet.widthMm * billet.heightMm;
+  }
+
+  private async adjustCellLoad(
+    cell: WarehouseCellEntity | null | undefined,
+    massDelta: number,
+    volumeDelta: number,
+  ) {
+    if (!cell) return;
+    cell.currentLoadKg = Number(cell.currentLoadKg ?? 0) + massDelta;
+    cell.currentVolumeM3 = Number(cell.currentVolumeM3 ?? 0) + volumeDelta;
+    if (cell.currentLoadKg < 0) cell.currentLoadKg = 0;
+    if (cell.currentVolumeM3 < 0) cell.currentVolumeM3 = 0;
+    await this.cellRepo.save(cell);
+  }
+
+  private ensureCellCapacity(
+    cell: WarehouseCellEntity,
+    billet: BilletEntity,
+    fromCell?: WarehouseCellEntity | null,
+  ) {
+    const available = Number(cell.maxLoadKg) - Number(cell.currentLoadKg ?? 0);
+    const massNeeded = billet.massKg;
+    if (fromCell && fromCell.id === cell.id) {
+      return;
+    }
+    if (massNeeded > available) {
+      throw new BadRequestException(
+        `Cell load exceeded. Available ${available} kg, required ${massNeeded} kg`,
+      );
+    }
+    if (cell.status === WarehouseCellStatus.BLOCKED) {
+      throw new BadRequestException('Cell is blocked');
+    }
+  }
+
+  private calcBilletVolume(billet: BilletEntity): number {
+    return (
+      (billet.lengthMm / 1000) *
+      (billet.widthMm / 1000) *
+      (billet.heightMm / 1000)
+    );
+  }
+
+  private async saveHistory(
+    billet: BilletEntity,
+    params: {
+      fromZone?: WarehouseZoneEntity | null;
+      toZone?: WarehouseZoneEntity | null;
+      fromCell?: WarehouseCellEntity | null;
+      toCell?: WarehouseCellEntity | null;
+      userId?: string;
+      comment?: string;
+      toPositionX?: number | null;
+      toPositionY?: number | null;
+      toPositionZ?: number | null;
+    },
+  ) {
+    const user = params.userId ? await this.loadUser(params.userId) : null;
+    const history = this.historyRepo.create({
+      billet,
+      fromZone: params.fromZone ?? null,
+      toZone: params.toZone ?? null,
+      fromCell: params.fromCell ?? null,
+      toCell: params.toCell ?? null,
+      user,
+      comment: params.comment,
+      toPositionXmm: params.toPositionX ?? null,
+      toPositionYmm: params.toPositionY ?? null,
+      toPositionZmm: params.toPositionZ ?? null,
+    });
+    await this.historyRepo.save(history);
+  }
+
+  private async loadUser(id: string): Promise<UserEntity | null> {
+    if (!id) return null;
+    const user = await this.userRepo.findOne({ where: { id } });
+    return user ?? null;
+  }
+}

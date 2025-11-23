@@ -1,0 +1,79 @@
+export type FurnaceStatus = 'IN_SERVICE' | 'MAINTENANCE';
+
+export interface FurnaceType {
+  id: string;
+  name: string;
+}
+
+export interface AlloyType {
+  id: string;
+  name: string;
+}
+
+export interface Furnace {
+  id: string;
+  name: string;
+  furnaceType?: FurnaceType;
+  furnaceTypeId?: string;
+  supportedAlloyTypes?: AlloyType[];
+  supportedAlloyTypeIds?: string[];
+  maxVolumeM3: number;
+  maxMassKg: number;
+  typicalSmeltingTimeMinutes: number;
+  status: FurnaceStatus;
+}
+
+export type SmeltingTaskStatus =
+  | 'PLANNED'
+  | 'IN_PROGRESS'
+  | 'COMPLETED'
+  | 'CANCELLED';
+
+export interface SmeltingTask {
+  id: string;
+  furnaceId: string;
+  furnace?: Furnace;
+  alloyTypeId: string;
+  alloyType?: AlloyType;
+  responsibleUserId: string;
+  responsibleUser?: {
+    id: string;
+    fullName: string;
+  };
+  plannedVolumeM3: number;
+  plannedMassKg: number;
+  plannedStartAt: string;
+  plannedEndAt: string;
+  status: SmeltingTaskStatus;
+}
+
+export interface SmeltingFilters {
+  furnaceId?: string;
+  alloyTypeId?: string;
+  status?: SmeltingTaskStatus | 'ALL';
+  dateFrom?: string;
+  dateTo?: string;
+}
+
+export interface CreateFurnacePayload {
+  name: string;
+  furnaceTypeId: string;
+  supportedAlloyTypeIds: string[];
+  maxVolumeM3: number;
+  maxMassKg: number;
+  typicalSmeltingTimeMinutes: number;
+  status?: FurnaceStatus;
+}
+
+export interface CreateSmeltingTaskPayload {
+  furnaceId: string;
+  alloyTypeId: string;
+  responsibleUserId: string;
+  plannedVolumeM3: number;
+  plannedMassKg: number;
+  plannedStartAt: string;
+  plannedEndAt: string;
+  status?: SmeltingTaskStatus;
+  notes?: string;
+}
+

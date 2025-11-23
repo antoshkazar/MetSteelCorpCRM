@@ -1,0 +1,4 @@
+---
+alwaysApply: true
+---
+agent must answer only in english, while UI should be implemented both in Russian and English

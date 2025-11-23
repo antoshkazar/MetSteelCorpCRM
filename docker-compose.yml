@@ -1,0 +1,41 @@
+version: '3.9'
+
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: steelplant-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: steelplant
+      POSTGRES_USER: steel_admin
+      POSTGRES_PASSWORD: steel_pass
+    ports:
+      - '5432:5432'
+    volumes:
+      - db_data:/var/lib/postgresql/data
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: steelplant-backend
+    depends_on:
+      - db
+    environment:
+      PORT: 3000
+      DATABASE_HOST: db
+      DATABASE_PORT: 5432
+      DATABASE_USER: steel_admin
+      DATABASE_PASSWORD: steel_pass
+      DATABASE_NAME: steelplant
+      DATABASE_SSL: 'false'
+      DATABASE_LOGGING: 'false'
+      DATABASE_SYNC: 'false'
+      JWT_SECRET: steel-secret
+    ports:
+      - '3000:3000'
+
+volumes:
+  db_data:
+
+

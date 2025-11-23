@@ -8,6 +8,7 @@ import {
   createTrip,
   assignTripBillet,
   updateTrip,
+  removeTripBillet,
 } from './api';
 import type {
   LoadingSuggestionRequest,
@@ -60,6 +61,18 @@ export const useAssignTripBillet = () => {
       queryClient.invalidateQueries({ queryKey: ['billets'], exact: false });
       // Also refresh the specific trip key to get updated utilization
       queryClient.invalidateQueries({ queryKey: keys.trips });
+    },
+  });
+};
+
+export const useRemoveTripBillet = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ tripId, billetId }: { tripId: string; billetId: string }) =>
+      removeTripBillet(tripId, billetId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: keys.trips });
+      queryClient.invalidateQueries({ queryKey: ['billets'], exact: false });
     },
   });
 };

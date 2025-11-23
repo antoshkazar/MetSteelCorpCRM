@@ -30,6 +30,7 @@ import {
 } from './interfaces/billet-placement-suggestion.interface';
 import { CellUtilizationSummary } from './interfaces/cell-utilization.interface';
 import { ApplyPlacementDto } from './dto/apply-placement.dto';
+import { ApplyPlacementResponseDto, SkippedPlacementDto } from './dto/apply-placement-response.dto';
 
 export interface AuthUser {
   userId: string;
@@ -297,12 +298,12 @@ export class WarehousesService {
 
     await this.adjustCellLoad(
       fromCell,
-      -billet.massKg,
+      -Number(billet.massKg),
       -this.calcBilletVolume(billet),
     );
     await this.adjustCellLoad(
       cell,
-      billet.massKg,
+      Number(billet.massKg),
       this.calcBilletVolume(billet),
     );
 
@@ -348,7 +349,7 @@ export class WarehousesService {
 
     await this.adjustCellLoad(
       fromCell,
-      -billet.massKg,
+      -Number(billet.massKg),
       -this.calcBilletVolume(billet),
     );
 
@@ -391,8 +392,16 @@ export class WarehousesService {
       throw new BadRequestException('zoneId or warehouseId is required');
     }
 
+    // Загружаем болванки с их текущим размещением (currentCell и currentZone)
+    // Включаем связи zone и warehouse для проверки текущего размещения
     const billets = await this.billetRepo.find({
       where: { id: In(dto.billetIds) },
+      relations: [
+        'currentCell',
+        'currentCell.zone',
+        'currentCell.zone.warehouse',
+        'currentZone',
+      ],
     });
 
     if (!billets.length) {
@@ -423,6 +432,30 @@ export class WarehousesService {
     const suggestions: BilletPlacementSuggestion[] = [];
 
     for (const billet of sortedBillets) {
+      // Пропускаем болванки, которые уже находятся в ячейке
+      // (они уже размещены и не нуждаются в новом размещении)
+      if (billet.currentCell) {
+        // Проверяем, находится ли эта ячейка в целевом складе/зоне
+        const targetZoneId = dto.zoneId;
+        const targetWarehouseId = dto.warehouseId;
+        
+        const isInTargetArea = targetZoneId
+          ? billet.currentCell.zone?.id === targetZoneId
+          : targetWarehouseId
+            ? billet.currentCell.zone?.warehouse?.id === targetWarehouseId
+            : false;
+        
+        if (isInTargetArea) {
+          // Болванка уже находится в целевой области - пропускаем
+          suggestions.push({
+            billetId: billet.id,
+            status: 'SKIPPED',
+            reason: `Billet already placed in cell ${billet.currentCell.code}`,
+          });
+          continue;
+        }
+      }
+      
       const state = cellStates.find((candidate) =>
         this.canFitBilletInCell(billet, candidate),
       );
@@ -477,7 +510,7 @@ export class WarehousesService {
     return response;
   }
 
-  async applyPlacement(dto: ApplyPlacementDto, user: AuthUser) {
+  async applyPlacement(dto: ApplyPlacementDto, user: AuthUser): Promise<ApplyPlacementResponseDto> {
     // Группируем размещения по ячейкам для валидации общей нагрузки
     const byCell = new Map<string, { cell: WarehouseCellEntity; billets: BilletEntity[] }>();
     
@@ -502,7 +535,7 @@ export class WarehousesService {
       for (const billet of billets) {
         // Если болванка уже в этой ячейке, её масса уже учтена в currentLoadKg
         if (billet.currentCell?.id !== cellId) {
-          additionalMass += billet.massKg;
+          additionalMass += Number(billet.massKg);
         }
       }
 
@@ -517,22 +550,65 @@ export class WarehousesService {
     }
 
     // Размещаем болванки
+    // Важно: размещаем последовательно, так как каждая операция обновляет состояние ячейки
     const results: BilletEntity[] = [];
+    const skipped: SkippedPlacementDto[] = [];
+    
     for (const assignment of dto.assignments) {
-      const placed = await this.placeBilletInCell(
-        assignment.cellId,
-        {
+      // Перезагружаем ячейку и болванку перед каждым размещением, чтобы получить актуальное состояние
+      const cell = await this.getCell(assignment.cellId);
+      const billet = await this.billetsService.getById(assignment.billetId);
+      
+      // Дополнительная проверка перед размещением (на случай, если состояние изменилось)
+      if (cell.status === WarehouseCellStatus.BLOCKED) {
+        skipped.push({
           billetId: assignment.billetId,
-          positionXmm: assignment.positionXmm,
-          positionYmm: assignment.positionYmm,
-          positionZmm: assignment.positionZmm,
-          comment: assignment.comment,
-        },
-        user,
-      );
-      results.push(placed);
+          reason: `Cell ${cell.code} is blocked`,
+        });
+        continue;
+      }
+      
+      // Проверяем, не находится ли болванка уже в этой ячейке
+      if (billet.currentCell?.id === assignment.cellId) {
+        skipped.push({
+          billetId: assignment.billetId,
+          reason: `Billet already in cell ${cell.code}`,
+        });
+        continue;
+      }
+      
+      try {
+        const placed = await this.placeBilletInCell(
+          assignment.cellId,
+          {
+            billetId: assignment.billetId,
+            positionXmm: assignment.positionXmm,
+            positionYmm: assignment.positionYmm,
+            positionZmm: assignment.positionZmm,
+            comment: assignment.comment,
+          },
+          user,
+        );
+        results.push(placed);
+      } catch (error) {
+        // Если размещение не удалось, добавляем в пропущенные
+        if (error instanceof BadRequestException) {
+          skipped.push({
+            billetId: assignment.billetId,
+            reason: error.message,
+          });
+        } else {
+          // Для других ошибок пробрасываем дальше
+          throw error;
+        }
+      }
     }
-    return results;
+    
+    // Возвращаем результаты с информацией о пропущенных болванках
+    const response = new ApplyPlacementResponseDto();
+    response.placed = results;
+    response.skipped = skipped;
+    return response;
   }
 
   private async loadCellsForSuggestion(
@@ -590,7 +666,12 @@ export class WarehousesService {
     billet: BilletEntity,
     state: CellPlacementState,
   ): boolean {
-    if (billet.massKg > state.freeMassKg) return false;
+    // Не предлагаем разместить болванку в ячейку, где она уже находится
+    if (billet.currentCell?.id === state.cell.id) {
+      return false;
+    }
+    
+    if (Number(billet.massKg) > state.freeMassKg) return false;
     if (this.calcBilletVolumeMm3(billet) > state.freeVolumeMm3) return false;
     const cell = state.cell;
     return (
@@ -614,7 +695,7 @@ export class WarehousesService {
     }
 
     const volumeMm3 = this.calcBilletVolumeMm3(billet);
-    state.freeMassKg = Math.max(state.freeMassKg - billet.massKg, 0);
+    state.freeMassKg = Math.max(state.freeMassKg - Number(billet.massKg), 0);
     state.freeVolumeMm3 = Math.max(state.freeVolumeMm3 - volumeMm3, 0);
     state.placedCount += 1;
     return position;
@@ -680,8 +761,9 @@ export class WarehousesService {
     volumeDelta: number,
   ) {
     if (!cell) return;
-    cell.currentLoadKg = Number(cell.currentLoadKg ?? 0) + massDelta;
-    cell.currentVolumeM3 = Number(cell.currentVolumeM3 ?? 0) + volumeDelta;
+    // Гарантируем числовой тип для предотвращения конкатенации строк
+    cell.currentLoadKg = Number(cell.currentLoadKg ?? 0) + Number(massDelta);
+    cell.currentVolumeM3 = Number(cell.currentVolumeM3 ?? 0) + Number(volumeDelta);
     if (cell.currentLoadKg < 0) cell.currentLoadKg = 0;
     if (cell.currentVolumeM3 < 0) cell.currentVolumeM3 = 0;
     await this.cellRepo.save(cell);
@@ -693,7 +775,7 @@ export class WarehousesService {
     fromCell?: WarehouseCellEntity | null,
   ) {
     const available = Number(cell.maxLoadKg) - Number(cell.currentLoadKg ?? 0);
-    const massNeeded = billet.massKg;
+    const massNeeded = Number(billet.massKg);
     if (fromCell && fromCell.id === cell.id) {
       return;
     }

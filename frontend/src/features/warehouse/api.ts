@@ -10,6 +10,7 @@ import type {
   PlacementSuggestionResponse,
   Warehouse,
   ApplyPlacementPayload,
+  ApplyPlacementResponse,
 } from './types';
 
 export const fetchWarehousesStructure = async (): Promise<Warehouse[]> => {
@@ -63,7 +64,7 @@ export const createWarehouseCell = async (
   return data;
 };
 
-export const applyPlacement = async (payload: ApplyPlacementPayload) => {
+export const applyPlacement = async (payload: ApplyPlacementPayload): Promise<ApplyPlacementResponse> => {
   const { data } = await apiClient.post('/warehouses/apply-placement', payload);
   return data;
 };

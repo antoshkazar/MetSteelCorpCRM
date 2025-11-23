@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Box, Chip, Paper, Slider, Stack, Typography } from '@mui/material';
 import type { Trip } from '../types';
 import { useLocale } from '../../../i18n';
@@ -9,7 +9,7 @@ interface Props {
 
 export const Trip3DLoadView = ({ trip }: Props) => {
   const { t } = useLocale();
-  const [rotX, setRotX] = useState(-15);
+  const [rotX, setRotX] = useState(165);
   const [rotY, setRotY] = useState(-25);
   const dragRef = useRef<{
     startX: number;
@@ -41,6 +41,85 @@ export const Trip3DLoadView = ({ trip }: Props) => {
         (a, b) =>
           b.length * b.width * b.height - a.length * a.width * a.height,
       ) ?? [];
+
+  type Placement = {
+    id: string;
+    length: number;
+    width: number;
+    height: number;
+    x: number;
+    y: number;
+    z: number;
+  };
+
+  // Simple shelf-based heuristic: fill along length, wrap rows across width, then layers upward.
+  const placements = useMemo<Placement[]>(() => {
+    const placed: Placement[] = [];
+    if (!billets.length) return placed;
+
+    let cursorX = 0;
+    let cursorZ = 0;
+    let layerY = 0;
+    let rowWidth = 0; // max width in current row
+    let layerHeight = 0; // max height in current layer
+
+    const pushBillet = (b: Placement) => {
+      placed.push(b);
+      cursorX += b.length;
+      rowWidth = Math.max(rowWidth, b.width);
+      layerHeight = Math.max(layerHeight, b.height);
+    };
+
+    const startNewRow = () => {
+      cursorX = 0;
+      cursorZ += rowWidth;
+      rowWidth = 0;
+    };
+
+    const startNewLayer = () => {
+      cursorX = 0;
+      cursorZ = 0;
+      layerY += layerHeight;
+      rowWidth = 0;
+      layerHeight = 0;
+    };
+
+    billets.forEach((b) => {
+      // skip if billet bigger than truck dimensions
+      if (
+        b.length > truckLength ||
+        b.width > truckWidth ||
+        b.height > truckHeight
+      ) {
+        return;
+      }
+      // move to new row if needed
+      if (cursorX + b.length > truckLength) {
+        startNewRow();
+      }
+      // move to new layer if needed
+      if (cursorZ + b.width > truckWidth) {
+        startNewLayer();
+      }
+      // if still doesn't fit vertically, skip
+      if (layerY + b.height > truckHeight) {
+        return;
+      }
+      // final guard for width after row move
+      if (cursorZ + b.width > truckWidth) {
+        return;
+      }
+      const placement: Placement = {
+        ...b,
+        x: cursorX,
+        y: layerY,
+        z: cursorZ,
+      };
+      pushBillet(placement);
+    });
+
+    return placed;
+  }, [billets, truckHeight, truckLength, truckWidth]);
 
   const handlePointerDown = (e: React.PointerEvent) => {
     dragRef.current = {
@@ -189,11 +268,11 @@ export const Trip3DLoadView = ({ trip }: Props) => {
                 name: 'bottom',
                 w: truckLength * scale,
                 h: truckWidth * scale,
-                transform: `rotateX(-90deg) translateZ(${(truckHeight * scale) / 2}px)`,
+                transform: `rotateX(-90deg) translateZ(-${(truckHeight * scale) / 2}px)`,
                 style: {
-                  border: '2px solid rgba(92,157,237,0.6)',
+                  border: '2px solid rgba(0,0,0,0.25)',
                   background:
-                    'linear-gradient(135deg, rgba(92,157,237,0.12), rgba(92,157,237,0.18))',
+                    'linear-gradient(135deg, rgba(0,0,0,0.08), rgba(0,0,0,0.16))',
                 },
               },
             ].map((face) => (
@@ -213,7 +292,7 @@ export const Trip3DLoadView = ({ trip }: Props) => {
             ))}
           </Box>
 
-          {billets.length > 0 && (
+          {placements.length > 0 && (
             <Box
               sx={{
                 position: 'absolute',
@@ -222,32 +301,30 @@ export const Trip3DLoadView = ({ trip }: Props) => {
                 height: 0,
               }}
             >
-              {billets.map((b, idx) => {
-                const gap = 30 * scale;
-                const offsetX =
-                  (truckLength * scale) / 2 +
-                  b.length * scale +
-                  80 +
-                  idx * (b.length * scale + gap);
-                const offsetY = -idx * 10; // small stagger for visibility
+              {placements.map((p, idx) => {
+                // place inside truck using its own coordinates (rear-left-bottom as origin)
+                const offsetX = (p.x + p.length / 2 - truckLength / 2) * scale;
+                const offsetY =
+                  (p.y + p.height / 2 - truckHeight / 2) * scale;
+                const offsetZ = (p.z + p.width / 2 - truckWidth / 2) * scale;
                 const color = `hsl(${(idx * 67) % 360},65%,55%)`;
                 return (
                   <Box
-                    key={b.id}
+                    key={p.id}
                     sx={{
                       position: 'absolute',
                       transformStyle: 'preserve-3d',
                       width: 0,
                       height: 0,
-                      transform: `translate3d(${offsetX}px, ${offsetY}px, -${(truckWidth * scale) / 2}px)`,
+                      transform: `translate3d(${offsetX}px, ${offsetY}px, ${offsetZ}px)`,
                     }}
                   >
                     {[
                       {
                         name: 'front',
-                        w: b.length * scale,
-                        h: b.height * scale,
-                        transform: `translateZ(${(b.width * scale) / 2}px)`,
+                        w: p.length * scale,
+                        h: p.height * scale,
+                        transform: `translateZ(${(p.width * scale) / 2}px)`,
                         style: {
                           border: `2px solid ${color}`,
                           background: `${color}14`,
@@ -255,37 +332,37 @@ export const Trip3DLoadView = ({ trip }: Props) => {
                       },
                       {
                         name: 'back',
-                        w: b.length * scale,
-                        h: b.height * scale,
-                        transform: `rotateY(180deg) translateZ(${(b.width * scale) / 2}px)`,
+                        w: p.length * scale,
+                        h: p.height * scale,
+                        transform: `rotateY(180deg) translateZ(${(p.width * scale) / 2}px)`,
                         style: { border: `2px solid ${color}` },
                       },
                       {
                         name: 'right',
-                        w: b.width * scale,
-                        h: b.height * scale,
-                        transform: `rotateY(90deg) translateZ(${(b.length * scale) / 2}px)`,
+                        w: p.width * scale,
+                        h: p.height * scale,
+                        transform: `rotateY(90deg) translateZ(${(p.length * scale) / 2}px)`,
                         style: { border: `2px solid ${color}` },
                       },
                       {
                         name: 'left',
-                        w: b.width * scale,
-                        h: b.height * scale,
-                        transform: `rotateY(-90deg) translateZ(${(b.length * scale) / 2}px)`,
+                        w: p.width * scale,
+                        h: p.height * scale,
+                        transform: `rotateY(-90deg) translateZ(${(p.length * scale) / 2}px)`,
                         style: { border: `2px solid ${color}` },
                       },
                       {
                         name: 'top',
-                        w: b.length * scale,
-                        h: b.width * scale,
-                        transform: `rotateX(90deg) translateZ(${(b.height * scale) / 2}px)`,
+                        w: p.length * scale,
+                        h: p.width * scale,
+                        transform: `rotateX(90deg) translateZ(${(p.height * scale) / 2}px)`,
                         style: { border: `2px solid ${color}` },
                       },
                       {
                         name: 'bottom',
-                        w: b.length * scale,
-                        h: b.width * scale,
-                        transform: `rotateX(-90deg) translateZ(${(b.height * scale) / 2}px)`,
+                        w: p.length * scale,
+                        h: p.width * scale,
+                        transform: `rotateX(-90deg) translateZ(${(p.height * scale) / 2}px)`,
                         style: {
                           border: `2px solid ${color}`,
                           background: `${color}24`,
@@ -293,7 +370,7 @@ export const Trip3DLoadView = ({ trip }: Props) => {
                       },
                     ].map((face) => (
                       <Box
-                        key={`${b.id}-${face.name}`}
+                        key={`${p.id}-${face.name}`}
                         sx={{
                           position: 'absolute',
                           top: -face.h / 2,

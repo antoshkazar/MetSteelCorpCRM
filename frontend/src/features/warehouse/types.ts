@@ -106,3 +106,16 @@ export interface ApplyPlacementPayload {
     comment?: string;
   }>;
 }
+
+export interface SkippedPlacement {
+  billetId: string;
+  reason: string;
+}
+
+export interface ApplyPlacementResponse {
+  placed: Array<{
+    id: string;
+    barcode?: string | null;
+  }>;
+  skipped: SkippedPlacement[];
+}

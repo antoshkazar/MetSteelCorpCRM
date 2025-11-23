@@ -56,3 +56,10 @@ export const assignTripBillet = async (payload: AssignTripBilletPayload) => {
   );
   return data;
 };
+
+export const removeTripBillet = async (tripId: string, billetId: string) => {
+  const { data } = await apiClient.delete(
+    `/logistics/trips/${tripId}/billets/${billetId}`,
+  );
+  return data;
+};

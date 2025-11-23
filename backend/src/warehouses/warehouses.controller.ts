@@ -29,6 +29,7 @@ import { AuthUser } from './warehouses.service';
 import { PlacementSuggestionRequestDto } from './dto/placement-suggestion-request.dto';
 import { PlacementSuggestionResponseDto } from './dto/placement-suggestion-response.dto';
 import { ApplyPlacementDto } from './dto/apply-placement.dto';
+import { ApplyPlacementResponseDto } from './dto/apply-placement-response.dto';
 
 @ApiTags('warehouses')
 @ApiBearerAuth()
@@ -62,7 +63,10 @@ export class WarehousesController {
     UserRole.ADMIN,
     UserRole.WAREHOUSE_WORKER,
   )
-  applyPlacement(@Body() dto: ApplyPlacementDto, @Req() req: Request) {
+  applyPlacement(
+    @Body() dto: ApplyPlacementDto,
+    @Req() req: Request,
+  ): Promise<ApplyPlacementResponseDto> {
     return this.warehousesService.applyPlacement(dto, this.mapUser(req));
   }
 

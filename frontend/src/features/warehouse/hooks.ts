@@ -19,6 +19,7 @@ import type {
   UpdateWarehouseZonePayload,
   UpdateWarehouseCellPayload,
   ApplyPlacementPayload,
+  ApplyPlacementResponse,
   PlacementSuggestionRequest,
   PlacementSuggestionResponse,
 } from './types';
@@ -36,7 +37,7 @@ export const usePlacementSuggestion = () =>
 
 export const useApplyPlacement = () => {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useMutation<ApplyPlacementResponse, Error, ApplyPlacementPayload>({
     mutationFn: (payload: ApplyPlacementPayload) => applyPlacement(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['warehouses-structure'] });

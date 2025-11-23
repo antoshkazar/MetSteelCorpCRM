@@ -17,7 +17,7 @@ import {
   Chip,
 } from '@mui/material';
 import { useEffect, useState } from 'react';
-import { useAssignTripBillet } from '../hooks';
+import { useAssignTripBillet, useRemoveTripBillet } from '../hooks';
 import type { Trip } from '../types';
 import type { Billet } from '../../billets/types';
 import { useLocale } from '../../../i18n';
@@ -37,6 +37,7 @@ export const AssignTripBilletsDialog = ({
 }: Props) => {
   const { t } = useLocale();
   const assignMutation = useAssignTripBillet();
+  const removeMutation = useRemoveTripBillet();
   const alreadyAssigned = new Set(
     (trip?.tripBillets ?? []).map((tb) => tb.billet?.id ?? ''),
   );
@@ -115,6 +116,31 @@ export const AssignTripBilletsDialog = ({
           <Typography variant="body2" color="text.secondary">
             {t('logistics.trips.assign.helper')}
           </Typography>
+          {trip?.tripBillets && trip.tripBillets.length > 0 && (
+            <Stack spacing={1}>
+              <Typography variant="subtitle2">
+                {t('logistics.trips.assign.assigned')}
+              </Typography>
+              <Stack direction="row" flexWrap="wrap" gap={1}>
+                {trip.tripBillets.map((tb) => (
+                  <Chip
+                    key={tb.billet?.id ?? tb.id}
+                    label={tb.billet?.barcode ?? tb.billet?.id?.slice(0, 8) ?? '—'}
+                    onDelete={
+                      tb.billet?.id
+                        ? () =>
+                            removeMutation.mutate({
+                              tripId: trip.id,
+                              billetId: tb.billet!.id,
+                            })
+                        : undefined
+                    }
+                    disabled={removeMutation.isPending}
+                  />
+                ))}
+              </Stack>
+            </Stack>
+          )}
           <Table size="small">
             <TableHead>
               <TableRow>

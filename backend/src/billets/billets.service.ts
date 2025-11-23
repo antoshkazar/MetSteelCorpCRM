@@ -54,7 +54,10 @@ export class BilletsService {
   }
 
   async getById(id: string): Promise<BilletEntity> {
-    const billet = await this.billetsRepo.findOne({ where: { id } });
+    const billet = await this.billetsRepo.findOne({
+      where: { id },
+      relations: ['currentCell', 'currentZone', 'currentCell.zone', 'currentCell.zone.warehouse'],
+    });
     if (!billet) {
       throw new NotFoundException('Billet not found');
     }

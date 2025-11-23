@@ -5,6 +5,7 @@ import {
   Checkbox,
   Chip,
   FormControl,
+  IconButton,
   InputLabel,
   MenuItem,
   Paper,
@@ -19,6 +20,7 @@ import {
   Typography,
   CircularProgress,
 } from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
 import { useMemo, useState } from 'react';
 import type { Billet } from '../../billets/types';
 import type { Warehouse } from '../types';
@@ -43,8 +45,10 @@ export const PlacementSuggestionPanel = ({
   const [selectedBillets, setSelectedBillets] = useState<string[]>([]);
   const [warehouseId, setWarehouseId] = useState('');
   const [zoneId, setZoneId] = useState('');
+  const [removedBillets, setRemovedBillets] = useState<Set<string>>(new Set());
+  const [appliedBillets, setAppliedBillets] = useState<Set<string>>(new Set());
   const [snackbar, setSnackbar] = useState<{
-    severity: 'success' | 'error';
+    severity: 'success' | 'error' | 'warning';
     message: string;
   } | null>(null);
 
@@ -76,6 +80,9 @@ export const PlacementSuggestionPanel = ({
         zoneId: zoneId || undefined,
         billetIds: selectedBillets,
       });
+      // Reset removed billets and applied billets when new suggestions are generated
+      setRemovedBillets(new Set());
+      setAppliedBillets(new Set());
       setSnackbar({ severity: 'success', message: t('warehouse.placement.success') });
     } catch (error) {
       console.error(error);
@@ -95,6 +102,9 @@ export const PlacementSuggestionPanel = ({
       });
     });
     selectedSuggestions.suggestions.forEach((suggestion) => {
+      // Skip removed billets and already applied billets
+      if (removedBillets.has(suggestion.billetId) || appliedBillets.has(suggestion.billetId)) return;
+      
       if (suggestion.status === 'PLACED' && suggestion.cellId) {
         const target = map.get(suggestion.cellId);
         if (target) {
@@ -109,8 +119,39 @@ export const PlacementSuggestionPanel = ({
         }
       }
     });
-    return map;
-  }, [selectedSuggestions]);
+    // Filter to only include cells with billets
+    const filtered = new Map<string, { billets: string[]; load: number; volume: number; placed: number }>();
+    for (const [cellId, info] of map.entries()) {
+      if (info.billets.length > 0) {
+        filtered.set(cellId, info);
+      }
+    }
+    return filtered;
+  }, [selectedSuggestions, removedBillets, appliedBillets]);
+
+  // Helper function to find cell and zone info
+  const getCellInfo = useMemo(() => {
+    return (cellId: string): { zoneCode?: string; cellCode?: string } => {
+      if (!warehouses) return {};
+      for (const warehouse of warehouses) {
+        for (const zone of warehouse.zones ?? []) {
+          const cell = zone.cells?.find((c) => c.id === cellId);
+          if (cell) {
+            return { zoneCode: zone.code, cellCode: cell.code };
+          }
+        }
+      }
+      return {};
+    };
+  }, [warehouses]);
+
+  const handleRemoveBillet = (billetId: string) => {
+    // Remove billet from selected billets (uncheck in the list)
+    setSelectedBillets((prev) => prev.filter((id) => id !== billetId));
+    
+    // Add to removed billets set to filter out from suggestions
+    setRemovedBillets((prev) => new Set([...prev, billetId]));
+  };
 
   const skippedBillets = selectedSuggestions?.suggestions.filter(
     (s) => s.status === 'SKIPPED',
@@ -126,8 +167,16 @@ export const PlacementSuggestionPanel = ({
 
   const handleApply = async () => {
     if (!selectedSuggestions) return;
+    
+    // Filter out already applied billets and removed billets
     const placements = selectedSuggestions.suggestions
-      .filter((s) => s.status === 'PLACED' && s.cellId)
+      .filter(
+        (s) =>
+          s.status === 'PLACED' &&
+          s.cellId &&
+          !removedBillets.has(s.billetId) &&
+          !appliedBillets.has(s.billetId),
+      )
       .map((s) => ({
         billetId: s.billetId,
         cellId: s.cellId as string,
@@ -135,6 +184,7 @@ export const PlacementSuggestionPanel = ({
         positionYmm: s.position?.yMm,
         positionZmm: s.position?.zMm,
       }));
+    
     if (!placements.length) {
       setSnackbar({
         severity: 'error',
@@ -142,12 +192,31 @@ export const PlacementSuggestionPanel = ({
       });
       return;
     }
+    
     try {
-      await applyPlacementMutation.mutateAsync({ assignments: placements });
-      setSnackbar({
-        severity: 'success',
-        message: t('warehouse.placement.applied'),
-      });
+      const response = await applyPlacementMutation.mutateAsync({ assignments: placements });
+      
+      // Mark successfully placed billets as applied
+      const appliedBilletIds = new Set(response.placed.map((p) => p.id));
+      setAppliedBillets((prev) => new Set([...prev, ...appliedBilletIds]));
+      
+      // Show message about skipped billets if any
+      if (response.skipped && response.skipped.length > 0) {
+        const skippedMessages = response.skipped.map((s) => {
+          const billet = billets?.find((b) => b.id === s.billetId);
+          const billetLabel = billet?.barcode ?? billet?.id.substring(0, 8) ?? s.billetId.substring(0, 8);
+          return `${billetLabel}: ${s.reason}`;
+        });
+        setSnackbar({
+          severity: 'warning',
+          message: `${t('warehouse.placement.applied')} ${t('warehouse.placement.someSkipped')}: ${skippedMessages.join('; ')}`,
+        });
+      } else {
+        setSnackbar({
+          severity: 'success',
+          message: t('warehouse.placement.applied'),
+        });
+      }
     } catch (error) {
       console.error(error);
       setSnackbar({
@@ -276,7 +345,17 @@ export const PlacementSuggestionPanel = ({
             <Button
               variant="contained"
               onClick={handleApply}
-              disabled={applyPlacementMutation.isPending}
+              disabled={
+                applyPlacementMutation.isPending ||
+                (selectedSuggestions &&
+                  selectedSuggestions.suggestions.filter(
+                    (s) =>
+                      s.status === 'PLACED' &&
+                      s.cellId &&
+                      !removedBillets.has(s.billetId) &&
+                      !appliedBillets.has(s.billetId),
+                  ).length === 0)
+              }
             >
               {t('warehouse.placement.apply')}
             </Button>
@@ -295,27 +374,82 @@ export const PlacementSuggestionPanel = ({
             </Typography>
           ) : (
             <Stack spacing={2}>
-              {[...groupedByCell.entries()].map(([cellId, info]) => (
-                <Paper key={cellId} variant="outlined" sx={{ p: 2 }}>
-                  <Typography fontWeight={600}>{cellId}</Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {t('warehouse.placement.loadUtilization', {
-                      value: Math.round(info.load * 100),
-                    })}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {t('warehouse.placement.volumeUtilization', {
-                      value: Math.round(info.volume * 100),
-                    })}
-                  </Typography>
-                  <Typography variant="body2">
-                    {t('warehouse.placement.assignedBillets')}:{' '}
-                    {info.billets.length > 0
-                      ? info.billets.join(', ')
-                      : t('warehouse.placement.none')}
-                  </Typography>
-                </Paper>
-              ))}
+              {[...groupedByCell.entries()].map(([cellId, info]) => {
+                const { zoneCode, cellCode } = getCellInfo(cellId);
+                const cellTitle = zoneCode && cellCode 
+                  ? `${t('warehouse.placement.zone')} ${zoneCode} ~ ${t('warehouse.placement.cell')} ${cellCode}`
+                  : cellId;
+                
+                return (
+                  <Paper key={cellId} variant="outlined" sx={{ p: 2 }}>
+                    <Typography fontWeight={600} mb={1}>
+                      {cellTitle}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" mb={0.5}>
+                      {t('warehouse.placement.loadUtilization', {
+                        value: Math.round(info.load * 100),
+                      })}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" mb={1}>
+                      {t('warehouse.placement.volumeUtilization', {
+                        value: Math.round(info.volume * 100),
+                      })}
+                    </Typography>
+                    <Typography variant="body2" fontWeight={500} mb={1}>
+                      {t('warehouse.placement.assignedBillets')}:
+                    </Typography>
+                    <Stack spacing={0.5}>
+                      {info.billets.length > 0 ? (
+                        info.billets.map((billetId) => {
+                          const billet = billets?.find((b) => b.id === billetId);
+                          const billetLabel = billet?.barcode ?? billet?.id.substring(0, 8) ?? billetId.substring(0, 8);
+                          const isApplied = appliedBillets.has(billetId);
+                          return (
+                            <Stack
+                              key={billetId}
+                              direction="row"
+                              alignItems="center"
+                              justifyContent="space-between"
+                              sx={{
+                                px: 1,
+                                py: 0.5,
+                                borderRadius: 1,
+                                bgcolor: isApplied ? 'success.light' : 'action.hover',
+                                opacity: isApplied ? 0.7 : 1,
+                              }}
+                            >
+                              <Stack direction="row" alignItems="center" spacing={1}>
+                                <Typography variant="body2">{billetLabel}</Typography>
+                                {isApplied && (
+                                  <Chip
+                                    label={t('warehouse.placement.appliedStatus')}
+                                    size="small"
+                                    color="success"
+                                    sx={{ height: 20, fontSize: '0.7rem' }}
+                                  />
+                                )}
+                              </Stack>
+                              {!isApplied && (
+                                <IconButton
+                                  size="small"
+                                  onClick={() => handleRemoveBillet(billetId)}
+                                  sx={{ ml: 1 }}
+                                >
+                                  <CloseIcon fontSize="small" />
+                                </IconButton>
+                              )}
+                            </Stack>
+                          );
+                        })
+                      ) : (
+                        <Typography variant="body2" color="text.secondary">
+                          {t('warehouse.placement.none')}
+                        </Typography>
+                      )}
+                    </Stack>
+                  </Paper>
+                );
+              })}
             </Stack>
           )}
         </Paper>

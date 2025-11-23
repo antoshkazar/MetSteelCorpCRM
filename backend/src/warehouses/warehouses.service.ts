@@ -29,6 +29,7 @@ import {
   PlacementCoordinates,
 } from './interfaces/billet-placement-suggestion.interface';
 import { CellUtilizationSummary } from './interfaces/cell-utilization.interface';
+import { ApplyPlacementDto } from './dto/apply-placement.dto';
 
 export interface AuthUser {
   userId: string;
@@ -66,21 +67,87 @@ export class WarehousesService {
     private readonly billetsService: BilletsService,
   ) {}
 
-  listWarehouses(): Promise<WarehouseEntity[]> {
-    return this.warehouseRepo.find({
-      order: { name: 'ASC' },
-      relations: ['zones'],
-    });
+  async listWarehouses(): Promise<WarehouseEntity[]> {
+    // Load zones + cells so the frontend sees the full structure in one call
+    const warehouses = await this.warehouseRepo
+      .createQueryBuilder('warehouse')
+      .leftJoinAndSelect('warehouse.zones', 'zone')
+      .leftJoinAndSelect('zone.cells', 'cell')
+      .orderBy('warehouse.name', 'ASC')
+      .addOrderBy('zone.code', 'ASC')
+      .addOrderBy('cell.code', 'ASC')
+      .getMany();
+
+    // Подсчитываем количество болванок в каждой ячейке
+    if (warehouses.length > 0) {
+      const allCellIds = warehouses.flatMap((w) =>
+        w.zones?.flatMap((z) => z.cells?.map((c) => c.id) ?? []) ?? [],
+      );
+      if (allCellIds.length > 0) {
+        const billetCounts = await this.billetRepo
+          .createQueryBuilder('billet')
+          .select('billet.current_cell_id', 'cellId')
+          .addSelect('COUNT(*)', 'count')
+          .where('billet.current_cell_id IN (:...cellIds)', { cellIds: allCellIds })
+          .groupBy('billet.current_cell_id')
+          .getRawMany();
+
+        const countMap = new Map<string, number>();
+        billetCounts.forEach((row) => {
+          countMap.set(row.cellId, parseInt(row.count, 10));
+        });
+
+        warehouses.forEach((w) => {
+          w.zones?.forEach((z) => {
+            z.cells?.forEach((c) => {
+              (c as any).placedBilletsCount = countMap.get(c.id) ?? 0;
+            });
+          });
+        });
+      }
+    }
+
+    this.stripCyclicLinks(warehouses);
+    return warehouses;
   }
 
   async getWarehouse(id: string): Promise<WarehouseEntity> {
-    const warehouse = await this.warehouseRepo.findOne({
-      where: { id },
-      relations: ['zones'],
-    });
+    const warehouse = await this.warehouseRepo
+      .createQueryBuilder('warehouse')
+      .leftJoinAndSelect('warehouse.zones', 'zone')
+      .leftJoinAndSelect('zone.cells', 'cell')
+      .where('warehouse.id = :id', { id })
+      .orderBy('zone.code', 'ASC')
+      .addOrderBy('cell.code', 'ASC')
+      .getOne();
     if (!warehouse) {
       throw new NotFoundException('Warehouse not found');
     }
+
+    // Подсчитываем количество болванок в каждой ячейке
+    const allCellIds = warehouse.zones?.flatMap((z) => z.cells?.map((c) => c.id) ?? []) ?? [];
+    if (allCellIds.length > 0) {
+      const billetCounts = await this.billetRepo
+        .createQueryBuilder('billet')
+        .select('billet.current_cell_id', 'cellId')
+        .addSelect('COUNT(*)', 'count')
+        .where('billet.current_cell_id IN (:...cellIds)', { cellIds: allCellIds })
+        .groupBy('billet.current_cell_id')
+        .getRawMany();
+
+      const countMap = new Map<string, number>();
+      billetCounts.forEach((row) => {
+        countMap.set(row.cellId, parseInt(row.count, 10));
+      });
+
+      warehouse.zones?.forEach((z) => {
+        z.cells?.forEach((c) => {
+          (c as any).placedBilletsCount = countMap.get(c.id) ?? 0;
+        });
+      });
+    }
+
+    this.stripCyclicLinks([warehouse]);
     return warehouse;
   }
 
@@ -119,16 +186,28 @@ export class WarehousesService {
 
   async listZones(warehouseId: string): Promise<WarehouseZoneEntity[]> {
     await this.getWarehouse(warehouseId);
-    return this.zoneRepo.find({
+    const zones = await this.zoneRepo.find({
       where: { warehouse: { id: warehouseId } as WarehouseEntity },
-      relations: ['warehouse'],
+      relations: ['warehouse', 'cells'],
       order: { code: 'ASC' },
     });
+    zones.forEach((zone) =>
+      zone.cells?.forEach(
+        (cell) => ((cell as Partial<WarehouseCellEntity>).zone = undefined),
+      ),
+    );
+    return zones;
   }
 
   async getZone(id: string): Promise<WarehouseZoneEntity> {
-    const zone = await this.zoneRepo.findOne({ where: { id } });
+    const zone = await this.zoneRepo.findOne({
+      where: { id },
+      relations: ['warehouse', 'cells'],
+    });
     if (!zone) throw new NotFoundException('Zone not found');
+    zone.cells?.forEach(
+      (cell) => ((cell as Partial<WarehouseCellEntity>).zone = undefined),
+    );
     return zone;
   }
 
@@ -232,7 +311,14 @@ export class WarehousesService {
     billet.positionXmm = dto.positionXmm ?? 0;
     billet.positionYmm = dto.positionYmm ?? 0;
     billet.positionZmm = dto.positionZmm ?? 0;
-    billet.status = BilletStatus.ON_WAREHOUSE;
+    
+    // Обновляем статус: если болванка была на охлаждении и впервые попадает в склад → статус → на складе
+    // Если болванка уже на складе и просто переезжает между ячейками — статус остаётся на складе
+    if (billet.status === BilletStatus.COOLING) {
+      billet.status = BilletStatus.ON_WAREHOUSE;
+    }
+    // Если статус уже ON_WAREHOUSE, оставляем его как есть
+    
     const savedBillet = await this.billetRepo.save(billet);
 
     await this.saveHistory(savedBillet, {
@@ -389,6 +475,64 @@ export class WarehousesService {
     response.suggestions = suggestions;
     response.cellUtilization = cellUtilization as CellUtilizationSummary[];
     return response;
+  }
+
+  async applyPlacement(dto: ApplyPlacementDto, user: AuthUser) {
+    // Группируем размещения по ячейкам для валидации общей нагрузки
+    const byCell = new Map<string, { cell: WarehouseCellEntity; billets: BilletEntity[] }>();
+    
+    // Загружаем все ячейки и болванки
+    for (const assignment of dto.assignments) {
+      if (!byCell.has(assignment.cellId)) {
+        const cell = await this.getCell(assignment.cellId);
+        byCell.set(assignment.cellId, { cell, billets: [] });
+      }
+      const billet = await this.billetsService.getById(assignment.billetId);
+      byCell.get(assignment.cellId)!.billets.push(billet);
+    }
+
+    // Валидация: проверяем, что общая масса всех болванок не превысит максимальную нагрузку ячейки
+    for (const [cellId, { cell, billets }] of byCell.entries()) {
+      if (cell.status === WarehouseCellStatus.BLOCKED) {
+        throw new BadRequestException(`Cell ${cell.code} is blocked`);
+      }
+
+      // Вычисляем массу болванок, которые будут добавлены (исключаем те, что уже в этой ячейке)
+      let additionalMass = 0;
+      for (const billet of billets) {
+        // Если болванка уже в этой ячейке, её масса уже учтена в currentLoadKg
+        if (billet.currentCell?.id !== cellId) {
+          additionalMass += billet.massKg;
+        }
+      }
+
+      const currentLoad = Number(cell.currentLoadKg ?? 0);
+      const available = Number(cell.maxLoadKg) - currentLoad;
+      
+      if (additionalMass > available) {
+        throw new BadRequestException(
+          `Cell ${cell.code} load exceeded. Available ${available.toFixed(2)} kg, required ${additionalMass.toFixed(2)} kg`,
+        );
+      }
+    }
+
+    // Размещаем болванки
+    const results: BilletEntity[] = [];
+    for (const assignment of dto.assignments) {
+      const placed = await this.placeBilletInCell(
+        assignment.cellId,
+        {
+          billetId: assignment.billetId,
+          positionXmm: assignment.positionXmm,
+          positionYmm: assignment.positionYmm,
+          positionZmm: assignment.positionZmm,
+          comment: assignment.comment,
+        },
+        user,
+      );
+      results.push(placed);
+    }
+    return results;
   }
 
   private async loadCellsForSuggestion(
@@ -605,5 +749,19 @@ export class WarehousesService {
     if (!id) return null;
     const user = await this.userRepo.findOne({ where: { id } });
     return user ?? null;
+  }
+
+  /**
+   * Remove cyclic links (cell.zone -> zone.cells) to avoid circular JSON when returning entities.
+   */
+  private stripCyclicLinks(warehouses: WarehouseEntity[]) {
+    warehouses.forEach((warehouse) => {
+      warehouse.zones?.forEach((zone) => {
+        zone.cells?.forEach((cell) => {
+          // zone is already present on the parent, omit it from each cell to prevent cycles
+          (cell as Partial<WarehouseCellEntity>).zone = undefined;
+        });
+      });
+    });
   }
 }

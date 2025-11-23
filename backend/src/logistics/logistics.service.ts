@@ -115,6 +115,7 @@ export class LogisticsService {
 
   async updateTrip(id: string, dto: UpdateTripDto): Promise<TripEntity> {
     const trip = await this.getTrip(id);
+    const prevStatus = trip.status;
     if (dto.machineId && dto.machineId !== trip.machine.id) {
       trip.machine = await this.getMachine(dto.machineId);
     }
@@ -140,7 +141,11 @@ export class LogisticsService {
       trip.status = dto.status;
     }
     await this.tripRepo.save(trip);
-    return this.getTrip(id);
+    const updated = await this.getTrip(id);
+    if (dto.status && dto.status !== prevStatus) {
+      await this.updateBilletStatusesForTrip(updated);
+    }
+    return updated;
   }
 
   async deleteTrip(id: string): Promise<void> {
@@ -192,6 +197,8 @@ export class LogisticsService {
       positionIndex: dto.positionIndex ?? 0,
     });
     await this.tripBilletRepo.save(assignment);
+    billet.status = BilletStatus.LOADING;
+    await this.billetRepo.save(billet);
     return this.recalculateTripUtilization(tripId);
   }
 
@@ -446,5 +453,28 @@ export class LogisticsService {
       const loadOk = stat.loadKg <= 0 || billetMass <= stat.loadKg;
       return volumeOk && loadOk;
     });
+  }
+
+  private async updateBilletStatusesForTrip(trip: TripEntity) {
+    const billetIds =
+      trip.tripBillets?.map((tb) => tb.billet?.id).filter(Boolean) ?? [];
+    if (!billetIds.length) return;
+
+    let targetStatus: BilletStatus | null = null;
+    if (
+      trip.status === TripStatus.IN_PROGRESS ||
+      trip.status === TripStatus.COMPLETED
+    ) {
+      targetStatus = BilletStatus.SHIPPED;
+    } else if (trip.status === TripStatus.CANCELLED) {
+      targetStatus = BilletStatus.LOADING;
+    }
+
+    if (!targetStatus) return;
+
+    await this.billetRepo.update(
+      { id: In(billetIds as string[]) },
+      { status: targetStatus },
+    );
   }
 }

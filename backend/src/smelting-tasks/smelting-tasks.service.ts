@@ -16,6 +16,7 @@ import { UserEntity, UserRole } from '../users/entities/user.entity';
 import { CreateSmeltingTaskDto } from './dto/create-smelting-task.dto';
 import { UpdateSmeltingTaskDto } from './dto/update-smelting-task.dto';
 import { CompleteSmeltingTaskDto } from './dto/generate-billets.dto';
+import { FilterSmeltingTasksDto } from './dto/filter-smelting-tasks.dto';
 import { BilletsService } from '../billets/billets.service';
 
 export interface AuthenticatedUser {
@@ -37,8 +38,51 @@ export class SmeltingTasksService {
     private readonly billetsService: BilletsService,
   ) {}
 
-  listTasks(): Promise<SmeltingTaskEntity[]> {
-    return this.tasksRepo.find({ order: { plannedStartAt: 'ASC' } });
+  async listTasks(filters?: FilterSmeltingTasksDto): Promise<SmeltingTaskEntity[]> {
+    const queryBuilder = this.tasksRepo
+      .createQueryBuilder('task')
+      .leftJoinAndSelect('task.furnace', 'furnace')
+      .leftJoinAndSelect('task.alloyType', 'alloyType')
+      .leftJoinAndSelect('task.responsibleUser', 'responsibleUser')
+      .orderBy('task.plannedStartAt', 'ASC');
+
+    if (filters) {
+      if (filters.furnaceId) {
+        queryBuilder.andWhere('task.furnaceId = :furnaceId', {
+          furnaceId: filters.furnaceId,
+        });
+      }
+
+      if (filters.alloyTypeId) {
+        queryBuilder.andWhere('task.alloyTypeId = :alloyTypeId', {
+          alloyTypeId: filters.alloyTypeId,
+        });
+      }
+
+      if (filters.status) {
+        queryBuilder.andWhere('task.status = :status', {
+          status: filters.status,
+        });
+      }
+
+      if (filters.dateFrom) {
+        const dateFrom = new Date(filters.dateFrom);
+        dateFrom.setHours(0, 0, 0, 0);
+        queryBuilder.andWhere('task.plannedStartAt >= :dateFrom', {
+          dateFrom: dateFrom.toISOString(),
+        });
+      }
+
+      if (filters.dateTo) {
+        const dateTo = new Date(filters.dateTo);
+        dateTo.setHours(23, 59, 59, 999);
+        queryBuilder.andWhere('task.plannedStartAt <= :dateTo', {
+          dateTo: dateTo.toISOString(),
+        });
+      }
+    }
+
+    return queryBuilder.getMany();
   }
 
   async getTask(id: string): Promise<SmeltingTaskEntity> {
@@ -53,6 +97,7 @@ export class SmeltingTasksService {
     const furnace = await this.loadFurnace(dto.furnaceId);
     const alloy = await this.loadAlloy(dto.alloyTypeId);
     const responsibleUser = await this.loadUser(dto.responsibleUserId);
+    this.assertFurnaceStatus(furnace);
     this.assertAlloySupported(furnace, alloy.id);
     this.assertCapacity(furnace, dto.plannedVolumeM3, dto.plannedMassKg);
 
@@ -239,6 +284,14 @@ export class SmeltingTasksService {
     }
     if (start >= end) {
       throw new BadRequestException('Planned end must be after start');
+    }
+  }
+
+  private assertFurnaceStatus(furnace: FurnaceEntity) {
+    if (furnace.status === 'MAINTENANCE') {
+      throw new BadRequestException(
+        `Cannot create task for furnace ${furnace.name} in MAINTENANCE status`,
+      );
     }
   }
 

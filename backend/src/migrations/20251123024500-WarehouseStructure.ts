@@ -108,6 +108,7 @@ export class WarehouseStructure20251123024500 implements MigrationInterface {
         ADD COLUMN IF NOT EXISTS "to_cell_id" uuid,
         ADD COLUMN IF NOT EXISTS "user_id" uuid,
         ADD COLUMN IF NOT EXISTS "timestamp" timestamptz DEFAULT now(),
+        ADD COLUMN IF NOT EXISTS "comment" text,
         ADD COLUMN IF NOT EXISTS "toPositionXmm" integer,
         ADD COLUMN IF NOT EXISTS "toPositionYmm" integer,
         ADD COLUMN IF NOT EXISTS "toPositionZmm" integer

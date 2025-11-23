@@ -28,6 +28,7 @@ import { UserRole } from '../users/entities/user.entity';
 import { AuthUser } from './warehouses.service';
 import { PlacementSuggestionRequestDto } from './dto/placement-suggestion-request.dto';
 import { PlacementSuggestionResponseDto } from './dto/placement-suggestion-response.dto';
+import { ApplyPlacementDto } from './dto/apply-placement.dto';
 
 @ApiTags('warehouses')
 @ApiBearerAuth()
@@ -52,6 +53,17 @@ export class WarehousesController {
     @Body() dto: PlacementSuggestionRequestDto,
   ): Promise<PlacementSuggestionResponseDto> {
     return this.warehousesService.suggestPlacement(dto);
+  }
+
+  @Post('apply-placement')
+  @Roles(
+    UserRole.OWNER,
+    UserRole.SHIFT_MANAGER,
+    UserRole.ADMIN,
+    UserRole.WAREHOUSE_WORKER,
+  )
+  applyPlacement(@Body() dto: ApplyPlacementDto, @Req() req: Request) {
+    return this.warehousesService.applyPlacement(dto, this.mapUser(req));
   }
 
   @Get(':id')

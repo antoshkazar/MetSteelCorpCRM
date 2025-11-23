@@ -20,6 +20,7 @@ import {
 import { CreateSmeltingTaskDto } from './dto/create-smelting-task.dto';
 import { UpdateSmeltingTaskDto } from './dto/update-smelting-task.dto';
 import { CompleteSmeltingTaskDto } from './dto/generate-billets.dto';
+import { FilterSmeltingTasksDto } from './dto/filter-smelting-tasks.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -33,8 +34,8 @@ export class SmeltingTasksController {
   constructor(private readonly smeltingTasksService: SmeltingTasksService) {}
 
   @Get()
-  list() {
-    return this.smeltingTasksService.listTasks();
+  list(@Query() filters: FilterSmeltingTasksDto) {
+    return this.smeltingTasksService.listTasks(filters);
   }
 
   @Get('conflicts')

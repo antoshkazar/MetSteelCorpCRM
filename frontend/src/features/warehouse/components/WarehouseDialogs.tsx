@@ -15,18 +15,27 @@ import {
   useCreateWarehouse,
   useCreateWarehouseCell,
   useCreateWarehouseZone,
+  useUpdateWarehouse,
+  useUpdateWarehouseZone,
+  useUpdateWarehouseCell,
 } from '../hooks';
 import type {
   Warehouse,
   WarehouseCellStatus,
   WarehouseType,
   ZonePurpose,
+  WarehouseZone,
+  WarehouseCell,
 } from '../types';
 import { useLocale } from '../../../i18n';
 
 interface DialogProps {
   open: boolean;
   onClose: () => void;
+}
+
+interface EditDialogProps extends DialogProps {
+  item?: Warehouse | WarehouseZone | WarehouseCell;
 }
 
 const warehouseTypes: WarehouseType[] = ['OPEN', 'COVERED'];
@@ -62,10 +71,12 @@ type CellFormValues = {
   description: string;
 };
 
-export const CreateWarehouseDialog = ({ open, onClose }: DialogProps) => {
+export const CreateWarehouseDialog = ({ open, onClose, item }: EditDialogProps) => {
   const { t } = useLocale();
-  const mutation = useCreateWarehouse();
+  const createMutation = useCreateWarehouse();
+  const updateMutation = useUpdateWarehouse();
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const isEdit = !!item;
 
   const {
     control,
@@ -84,11 +95,20 @@ export const CreateWarehouseDialog = ({ open, onClose }: DialogProps) => {
   });
 
   useEffect(() => {
-    if (!open) {
+    if (open && item) {
+      reset({
+        name: (item as Warehouse).name || '',
+        type: (item as Warehouse).type || 'COVERED',
+        lengthMm: (item as Warehouse).lengthMm || 10000,
+        widthMm: (item as Warehouse).widthMm || 10000,
+        heightMm: (item as Warehouse).heightMm || 6000,
+        description: (item as Warehouse).description || '',
+      });
+    } else if (!open) {
       reset();
       setSubmitError(null);
     }
-  }, [open, reset]);
+  }, [open, reset, item]);
 
   const onSubmit = async (values: WarehouseFormValues) => {
     setSubmitError(null);
@@ -101,12 +121,15 @@ export const CreateWarehouseDialog = ({ open, onClose }: DialogProps) => {
         heightMm: Number(values.heightMm),
         ...(values.description?.trim() && { description: values.description.trim() }),
       };
-      console.log('Creating warehouse with payload:', payload);
-      await mutation.mutateAsync(payload);
+      if (isEdit && item) {
+        await updateMutation.mutateAsync({ id: (item as Warehouse).id, payload });
+      } else {
+        await createMutation.mutateAsync(payload);
+      }
       onClose();
       reset();
     } catch (error: any) {
-      console.error('Failed to create warehouse', error);
+      console.error(`Failed to ${isEdit ? 'update' : 'create'} warehouse`, error);
       const message = error?.response?.data?.message;
       if (typeof message === 'string') {
         setSubmitError(message);
@@ -120,7 +143,9 @@ export const CreateWarehouseDialog = ({ open, onClose }: DialogProps) => {
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{t('warehouse.forms.createWarehouse.title')}</DialogTitle>
+      <DialogTitle>
+        {isEdit ? t('warehouse.forms.editWarehouse.title') : t('warehouse.forms.createWarehouse.title')}
+      </DialogTitle>
       <DialogContent dividers>
         <Stack
           component="form"
@@ -227,7 +252,7 @@ export const CreateWarehouseDialog = ({ open, onClose }: DialogProps) => {
           type="submit"
           form="create-warehouse-form"
           variant="contained"
-          disabled={isSubmitting}
+          disabled={isSubmitting || createMutation.isPending || updateMutation.isPending}
         >
           {t('common.save')}
         </Button>
@@ -238,16 +263,20 @@ export const CreateWarehouseDialog = ({ open, onClose }: DialogProps) => {
 
 interface ZoneDialogProps extends DialogProps {
   warehouses?: Warehouse[];
+  item?: WarehouseZone;
 }
 
 export const CreateZoneDialog = ({
   open,
   onClose,
   warehouses,
+  item,
 }: ZoneDialogProps) => {
   const { t } = useLocale();
-  const mutation = useCreateWarehouseZone();
+  const createMutation = useCreateWarehouseZone();
+  const updateMutation = useUpdateWarehouseZone();
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const isEdit = !!item;
   const {
     control,
     handleSubmit,
@@ -265,11 +294,21 @@ export const CreateZoneDialog = ({
   });
 
   useEffect(() => {
-    if (!open) {
+    if (open && item) {
+      // Для редактирования нужно найти warehouseId зоны
+      const warehouse = warehouses?.find((w) => w.zones?.some((z) => z.id === item.id));
+      reset({
+        warehouseId: warehouse?.id || '',
+        code: item.code || '',
+        purpose: item.purpose || 'STORAGE',
+        description: item.description || '',
+        safetyParams: item.safetyParams ? JSON.stringify(item.safetyParams, null, 2) : '',
+      });
+    } else if (!open) {
       reset();
       setSubmitError(null);
     }
-  }, [open, reset]);
+  }, [open, reset, item, warehouses]);
 
   const onSubmit = async (values: ZoneFormValues) => {
     setSubmitError(null);
@@ -284,21 +323,31 @@ export const CreateZoneDialog = ({
         }
       }
 
-      await mutation.mutateAsync({
-        warehouseId: values.warehouseId,
-        payload: {
-          code: values.code,
-          purpose: values.purpose,
-          description: values.description?.trim()
-            ? values.description
-            : undefined,
-          safetyParams: parsedSafety,
-        },
-      });
+      if (isEdit && item) {
+        await updateMutation.mutateAsync({
+          zoneId: item.id,
+          payload: {
+            code: values.code,
+            purpose: values.purpose,
+            description: values.description?.trim() ? values.description : undefined,
+            safetyParams: parsedSafety,
+          },
+        });
+      } else {
+        await createMutation.mutateAsync({
+          warehouseId: values.warehouseId,
+          payload: {
+            code: values.code,
+            purpose: values.purpose,
+            description: values.description?.trim() ? values.description : undefined,
+            safetyParams: parsedSafety,
+          },
+        });
+      }
       onClose();
       reset();
     } catch (error) {
-      console.error('Failed to create zone', error);
+      console.error(`Failed to ${isEdit ? 'update' : 'create'} zone`, error);
       setSubmitError(t('warehouse.forms.error.generic'));
     }
   };
@@ -307,7 +356,9 @@ export const CreateZoneDialog = ({
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{t('warehouse.forms.createZone.title')}</DialogTitle>
+      <DialogTitle>
+        {isEdit ? t('warehouse.forms.editZone.title') : t('warehouse.forms.createZone.title')}
+      </DialogTitle>
       <DialogContent dividers>
         <Stack
           component="form"
@@ -406,7 +457,7 @@ export const CreateZoneDialog = ({
           type="submit"
           form="create-zone-form"
           variant="contained"
-          disabled={isSubmitting || !selectedWarehouseId}
+          disabled={isSubmitting || (!isEdit && !selectedWarehouseId) || createMutation.isPending || updateMutation.isPending}
         >
           {t('common.save')}
         </Button>
@@ -417,21 +468,24 @@ export const CreateZoneDialog = ({
 
 interface CellDialogProps extends DialogProps {
   warehouses?: Warehouse[];
+  item?: WarehouseCell;
 }
 
 export const CreateCellDialog = ({
   open,
   onClose,
   warehouses,
+  item,
 }: CellDialogProps) => {
   const { t } = useLocale();
-  const mutation = useCreateWarehouseCell();
+  const createMutation = useCreateWarehouseCell();
+  const updateMutation = useUpdateWarehouseCell();
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const isEdit = !!item;
   const {
     control,
     handleSubmit,
     reset,
-    watch,
     formState: { isSubmitting },
   } = useForm<CellFormValues>({
     defaultValues: {
@@ -448,11 +502,34 @@ export const CreateCellDialog = ({
   });
 
   useEffect(() => {
-    if (!open) {
+    if (open && item) {
+      // Для редактирования нужно найти warehouseId и zoneId ячейки
+      let warehouseId = '';
+      let zoneId = '';
+      warehouses?.forEach((w) => {
+        w.zones?.forEach((z) => {
+          if (z.cells?.some((c) => c.id === item.id)) {
+            warehouseId = w.id;
+            zoneId = z.id;
+          }
+        });
+      });
+      reset({
+        warehouseId,
+        zoneId,
+        code: item.code || '',
+        lengthMm: item.lengthMm || 2000,
+        widthMm: item.widthMm || 2000,
+        heightMm: item.heightMm || 2000,
+        maxLoadKg: item.maxLoadKg || 1000,
+        status: item.status || 'AVAILABLE',
+        description: item.description || '',
+      });
+    } else if (!open) {
       reset();
       setSubmitError(null);
     }
-  }, [open, reset]);
+  }, [open, reset, item, warehouses]);
 
   const watchWarehouseId = useWatch({ control, name: 'warehouseId' });
   const watchZoneId = useWatch({ control, name: 'zoneId' });
@@ -475,15 +552,21 @@ export const CreateCellDialog = ({
         status: values.status,
         ...(values.description?.trim() && { description: values.description.trim() }),
       };
-      console.log('Creating cell with payload:', { zoneId: values.zoneId, payload });
-      await mutation.mutateAsync({
-        zoneId: values.zoneId,
-        payload,
-      });
+      if (isEdit && item) {
+        await updateMutation.mutateAsync({
+          cellId: item.id,
+          payload,
+        });
+      } else {
+        await createMutation.mutateAsync({
+          zoneId: values.zoneId,
+          payload,
+        });
+      }
       onClose();
       reset();
     } catch (error: any) {
-      console.error('Failed to create cell', error);
+      console.error(`Failed to ${isEdit ? 'update' : 'create'} cell`, error);
       const message = error?.response?.data?.message;
       if (typeof message === 'string') {
         setSubmitError(message);
@@ -497,7 +580,9 @@ export const CreateCellDialog = ({
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{t('warehouse.forms.createCell.title')}</DialogTitle>
+      <DialogTitle>
+        {isEdit ? t('warehouse.forms.editCell.title') : t('warehouse.forms.createCell.title')}
+      </DialogTitle>
       <DialogContent dividers>
         <Stack
           component="form"
@@ -656,7 +741,7 @@ export const CreateCellDialog = ({
           type="submit"
           form="create-cell-form"
           variant="contained"
-          disabled={isSubmitting || !watchZoneId}
+          disabled={isSubmitting || (!isEdit && !watchZoneId) || createMutation.isPending || updateMutation.isPending}
         >
           {t('common.save')}
         </Button>
@@ -664,4 +749,3 @@ export const CreateCellDialog = ({
     </Dialog>
   );
 };
-

@@ -18,6 +18,7 @@ export interface WarehouseZone {
   code: string;
   purpose?: ZonePurpose;
   description?: string;
+  safetyParams?: Record<string, unknown>;
   cells?: WarehouseCell[];
 }
 
@@ -60,6 +61,10 @@ export interface CreateWarehouseCellPayload {
   status?: WarehouseCellStatus;
   description?: string;
 }
+
+export type UpdateWarehousePayload = Partial<CreateWarehousePayload>;
+export type UpdateWarehouseZonePayload = Partial<CreateWarehouseZonePayload>;
+export type UpdateWarehouseCellPayload = Partial<CreateWarehouseCellPayload>;
 
 export interface PlacementSuggestionRequest {
   warehouseId?: string;

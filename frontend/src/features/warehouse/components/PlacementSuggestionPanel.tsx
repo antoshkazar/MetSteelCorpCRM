@@ -3,6 +3,7 @@ import {
   Box,
   Button,
   Checkbox,
+  Chip,
   FormControl,
   InputLabel,
   MenuItem,
@@ -23,6 +24,7 @@ import type { Billet } from '../../billets/types';
 import type { Warehouse } from '../types';
 import { useLocale } from '../../../i18n';
 import { usePlacementSuggestion, useApplyPlacement } from '../hooks';
+import { getStatusColor, getStatusChipSx } from '../../billets/utils';
 
 interface Props {
   billets?: Billet[];
@@ -113,6 +115,14 @@ export const PlacementSuggestionPanel = ({
   const skippedBillets = selectedSuggestions?.suggestions.filter(
     (s) => s.status === 'SKIPPED',
   );
+
+  const skippedBilletsDisplay = useMemo(() => {
+    if (!skippedBillets || !billets) return [];
+    return skippedBillets.map((entry) => {
+      const billet = billets.find((b) => b.id === entry.billetId);
+      return billet?.barcode ?? billet?.id.substring(0, 8) ?? entry.billetId.substring(0, 8);
+    });
+  }, [skippedBillets, billets]);
 
   const handleApply = async () => {
     if (!selectedSuggestions) return;
@@ -218,7 +228,14 @@ export const PlacementSuggestionPanel = ({
                       <TableCell>
                         {billet.barcode ?? billet.id.substring(0, 8)}
                       </TableCell>
-                      <TableCell>{t(`billets.status.${billet.status}`)}</TableCell>
+                      <TableCell>
+                        <Chip
+                          label={t(`billets.status.${billet.status}`)}
+                          size="small"
+                          color={getStatusColor(billet.status)}
+                          sx={getStatusChipSx(billet.status)}
+                        />
+                      </TableCell>
                       <TableCell>{billet.massKg.toLocaleString()} kg</TableCell>
                     </TableRow>
                   ))}
@@ -268,7 +285,7 @@ export const PlacementSuggestionPanel = ({
             <Box mb={2}>
               <Alert severity="warning">
                 {t('warehouse.placement.skipped')}{' '}
-                {skippedBillets.map((entry) => entry.billetId).join(', ')}
+                {skippedBilletsDisplay.join(', ')}
               </Alert>
             </Box>
           )}

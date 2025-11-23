@@ -4,22 +4,30 @@ import {
   AccordionSummary,
   Box,
   Chip,
+  IconButton,
   LinearProgress,
   Paper,
   Stack,
   Typography,
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import EditIcon from '@mui/icons-material/Edit';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import LockIcon from '@mui/icons-material/Lock';
+import BlockIcon from '@mui/icons-material/Block';
 import { useState } from 'react';
-import type { Warehouse, WarehouseCell } from '../types';
+import type { Warehouse, WarehouseCell, WarehouseZone } from '../types';
 import { useLocale } from '../../../i18n';
 
 interface Props {
   warehouses?: Warehouse[];
   isLoading: boolean;
+  onEditWarehouse?: (warehouse: Warehouse) => void;
+  onEditZone?: (zone: WarehouseZone) => void;
+  onEditCell?: (cell: WarehouseCell) => void;
 }
 
-const CellCard = ({ cell }: { cell: WarehouseCell }) => {
+const CellCard = ({ cell, onEdit }: { cell: WarehouseCell; onEdit?: (cell: WarehouseCell) => void }) => {
   const { t } = useLocale();
   const loadPct = cell.maxLoadKg
     ? Math.min(
@@ -27,12 +35,40 @@ const CellCard = ({ cell }: { cell: WarehouseCell }) => {
         Math.round(((cell.currentLoadKg ?? 0) / cell.maxLoadKg) * 100),
       )
     : 0;
+  
+  const getStatusIcon = () => {
+    const status = cell.status ?? 'AVAILABLE';
+    switch (status) {
+      case 'AVAILABLE':
+        return <CheckCircleIcon sx={{ color: 'success.main', fontSize: 20 }} />;
+      case 'RESERVED':
+        return <LockIcon sx={{ color: 'warning.main', fontSize: 20 }} />;
+      case 'BLOCKED':
+        return <BlockIcon sx={{ color: 'error.main', fontSize: 20 }} />;
+      default:
+        return null;
+    }
+  };
+
   return (
     <Paper variant="outlined" sx={{ p: 2, width: '100%', height: '100%' }}>
       <Stack spacing={1}>
-        <Typography variant="subtitle1" fontWeight={600}>
-          {cell.code}
-        </Typography>
+        <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
+          <Stack direction="row" spacing={1} alignItems="center">
+            {getStatusIcon()}
+            <Typography variant="subtitle1" fontWeight={600}>
+              {cell.code}
+            </Typography>
+          </Stack>
+          {onEdit && (
+            <IconButton
+              size="small"
+              onClick={() => onEdit(cell)}
+            >
+              <EditIcon fontSize="small" />
+            </IconButton>
+          )}
+        </Stack>
         <Typography variant="body2" color="text.secondary">
           {cell.lengthMm} × {cell.widthMm} × {cell.heightMm} mm
         </Typography>
@@ -56,7 +92,7 @@ const CellCard = ({ cell }: { cell: WarehouseCell }) => {
   );
 };
 
-export const WarehouseStructureView = ({ warehouses, isLoading }: Props) => {
+export const WarehouseStructureView = ({ warehouses, isLoading, onEditWarehouse, onEditZone, onEditCell }: Props) => {
   const { t } = useLocale();
   const [expanded, setExpanded] = useState<string | false>(false);
 
@@ -90,6 +126,17 @@ export const WarehouseStructureView = ({ warehouses, isLoading }: Props) => {
                 size="small"
                 label={`${warehouse.zones?.length ?? 0} ${t('warehouse.structure.zones')}`}
               />
+              {onEditWarehouse && (
+                <IconButton
+                  size="small"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onEditWarehouse(warehouse);
+                  }}
+                >
+                  <EditIcon fontSize="small" />
+                </IconButton>
+              )}
             </Stack>
           </AccordionSummary>
           <AccordionDetails>
@@ -114,10 +161,20 @@ export const WarehouseStructureView = ({ warehouses, isLoading }: Props) => {
                       <Typography variant="subtitle1" fontWeight={600}>
                         {zone.code}
                       </Typography>
-                      <Chip
-                        size="small"
-                        label={t(`warehouse.zonePurpose.${zone.purpose ?? 'STORAGE'}`)}
-                      />
+                      <Stack direction="row" spacing={1} alignItems="center">
+                        <Chip
+                          size="small"
+                          label={t(`warehouse.zonePurpose.${zone.purpose ?? 'STORAGE'}`)}
+                        />
+                        {onEditZone && (
+                          <IconButton
+                            size="small"
+                            onClick={() => onEditZone(zone)}
+                          >
+                            <EditIcon fontSize="small" />
+                          </IconButton>
+                        )}
+                      </Stack>
                     </Stack>
                     <Typography variant="body2" color="text.secondary">
                       {zone.description ?? t('warehouse.structure.noDescription')}
@@ -136,7 +193,7 @@ export const WarehouseStructureView = ({ warehouses, isLoading }: Props) => {
                         }}
                       >
                         {zone.cells.map((cell) => (
-                          <CellCard key={cell.id} cell={cell} />
+                          <CellCard key={cell.id} cell={cell} onEdit={onEditCell} />
                         ))}
                       </Box>
                     ) : (

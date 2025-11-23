@@ -1,5 +1,6 @@
 import { Paper, Stack, TextField, MenuItem, Button } from '@mui/material';
 import type { ChangeEvent } from 'react';
+import { useState, useEffect } from 'react';
 import { useLocale } from '../../../i18n';
 import type {
   AlloyType,
@@ -30,13 +31,19 @@ export const TaskFilters = ({
   alloys,
 }: Props) => {
   const { t } = useLocale();
+  const [localFilters, setLocalFilters] = useState<SmeltingFilters>(filters);
+
+  // Синхронизируем локальные фильтры с внешними при изменении
+  useEffect(() => {
+    setLocalFilters(filters);
+  }, [filters]);
 
   const handleFieldChange = (
     event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) => {
     const value = event.target.value;
     const fieldName = event.target.name;
-    const newFilters = { ...filters };
+    const newFilters = { ...localFilters };
     
     if (value === '' && (fieldName === 'furnaceId' || fieldName === 'alloyTypeId' || fieldName === 'dateFrom' || fieldName === 'dateTo')) {
       delete newFilters[fieldName as keyof SmeltingFilters];
@@ -46,87 +53,111 @@ export const TaskFilters = ({
       newFilters[fieldName as keyof SmeltingFilters] = value as any;
     }
     
-    onChange(newFilters);
+    setLocalFilters(newFilters);
+  };
+
+  const handleApply = () => {
+    onChange(localFilters);
   };
 
   const handleReset = () => {
-    onChange({
-      status: 'ALL',
-    });
+    const resetFilters = { status: 'ALL' };
+    setLocalFilters(resetFilters as SmeltingFilters);
+    onChange(resetFilters as SmeltingFilters);
   };
 
   return (
     <Paper sx={{ p: 2, mb: 3 }}>
-      <Stack
-        direction={{ xs: 'column', md: 'row' }}
-        spacing={2}
-        alignItems="flex-start"
-      >
-        <TextField
-          select
-          fullWidth
-          label={t('smelting.tasks.filters.furnace')}
-          name="furnaceId"
-          value={filters.furnaceId ?? ''}
-          onChange={handleFieldChange}
+      <Stack spacing={2}>
+        <Stack
+          direction={{ xs: 'column', md: 'row' }}
+          spacing={2}
+          alignItems="flex-start"
         >
-          <MenuItem value="">{t('common.all')}</MenuItem>
-          {furnaces?.map((furnace) => (
-            <MenuItem key={furnace.id} value={furnace.id}>
-              {furnace.name}
-            </MenuItem>
-          ))}
-        </TextField>
-        <TextField
-          select
-          fullWidth
-          label={t('smelting.tasks.filters.alloy')}
-          name="alloyTypeId"
-          value={filters.alloyTypeId ?? ''}
-          onChange={handleFieldChange}
+          <TextField
+            select
+            fullWidth
+            label={t('smelting.tasks.filters.furnace')}
+            name="furnaceId"
+            value={localFilters.furnaceId ?? ''}
+            onChange={handleFieldChange}
+          >
+            <MenuItem value="">{t('common.all')}</MenuItem>
+            {furnaces?.map((furnace) => (
+              <MenuItem key={furnace.id} value={furnace.id}>
+                {furnace.name}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            select
+            fullWidth
+            label={t('smelting.tasks.filters.alloy')}
+            name="alloyTypeId"
+            value={localFilters.alloyTypeId ?? ''}
+            onChange={handleFieldChange}
+          >
+            <MenuItem value="">{t('common.all')}</MenuItem>
+            {alloys?.map((alloy) => (
+              <MenuItem key={alloy.id} value={alloy.id}>
+                {alloy.name}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            select
+            fullWidth
+            label={t('smelting.tasks.filters.status')}
+            name="status"
+            value={localFilters.status ?? 'ALL'}
+            onChange={handleFieldChange}
+          >
+            {statusOptions.map((status) => (
+              <MenuItem key={status} value={status}>
+                {status === 'ALL'
+                  ? t('common.all')
+                  : t(`smelting.tasks.status.${status}`)}
+              </MenuItem>
+            ))}
+          </TextField>
+        </Stack>
+        <Stack
+          direction={{ xs: 'column', md: 'row' }}
+          spacing={2}
+          alignItems="flex-start"
         >
-          <MenuItem value="">{t('common.all')}</MenuItem>
-          {alloys?.map((alloy) => (
-            <MenuItem key={alloy.id} value={alloy.id}>
-              {alloy.name}
-            </MenuItem>
-          ))}
-        </TextField>
-        <TextField
-          select
-          fullWidth
-          label={t('smelting.tasks.filters.status')}
-          name="status"
-          value={filters.status ?? 'ALL'}
-          onChange={handleFieldChange}
-        >
-          {statusOptions.map((status) => (
-            <MenuItem key={status} value={status}>
-              {status === 'ALL'
-                ? t('common.all')
-                : t(`smelting.tasks.status.${status}`)}
-            </MenuItem>
-          ))}
-        </TextField>
-        <TextField
-          type="date"
-          label={t('smelting.tasks.filters.dateFrom')}
-          name="dateFrom"
-          value={filters.dateFrom ?? ''}
-          onChange={handleFieldChange}
-          InputLabelProps={{ shrink: true }}
-        />
-        <TextField
-          type="date"
-          label={t('smelting.tasks.filters.dateTo')}
-          name="dateTo"
-          value={filters.dateTo ?? ''}
-          onChange={handleFieldChange}
-          InputLabelProps={{ shrink: true }}
-        />
-        <Button onClick={handleReset}>{t('common.reset')}</Button>
+          <TextField
+            type="date"
+            label={t('smelting.tasks.filters.dateFrom')}
+            name="dateFrom"
+            value={localFilters.dateFrom ?? ''}
+            onChange={handleFieldChange}
+            InputLabelProps={{ shrink: true }}
+            size="small"
+            sx={{ minWidth: { xs: '100%', md: 180 } }}
+          />
+          <TextField
+            type="date"
+            label={t('smelting.tasks.filters.dateTo')}
+            name="dateTo"
+            value={localFilters.dateTo ?? ''}
+            onChange={handleFieldChange}
+            InputLabelProps={{ shrink: true }}
+            size="small"
+            sx={{ minWidth: { xs: '100%', md: 180 } }}
+          />
+          <Button
+            variant="contained"
+            onClick={handleApply}
+            sx={{ alignSelf: { xs: 'flex-start', md: 'center' } }}
+          >
+            {t('smelting.tasks.filters.apply')}
+          </Button>
+          <Button onClick={handleReset} sx={{ alignSelf: { xs: 'flex-start', md: 'center' } }}>
+            {t('common.reset')}
+          </Button>
+        </Stack>
       </Stack>
     </Paper>
   );
 };
-

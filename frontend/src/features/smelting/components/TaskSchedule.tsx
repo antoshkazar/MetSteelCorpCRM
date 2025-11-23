@@ -48,10 +48,10 @@ export const TaskSchedule = ({ tasks }: Props) => {
   const { t } = useLocale();
   const theme = useTheme();
 
-  const chartData = useMemo<ChartItem[]>(() => {
-    if (!tasks?.length) return [];
+  const { chartData, minDate } = useMemo(() => {
+    if (!tasks?.length) return { chartData: [] as ChartItem[], minDate: new Date() };
     const startTimes = tasks.map((task) => new Date(task.plannedStartAt));
-    const minDate = min(startTimes);
+    const minDateValue = min(startTimes);
 
     const conflicts = new Set<string>();
     const byFurnace = new Map<string, SmeltingTask[]>();
@@ -77,7 +77,7 @@ export const TaskSchedule = ({ tasks }: Props) => {
       }
     });
 
-    return tasks
+    const chartDataResult = tasks
       .map((task) => {
         const start = new Date(task.plannedStartAt);
         const end = new Date(task.plannedEndAt);
@@ -87,7 +87,7 @@ export const TaskSchedule = ({ tasks }: Props) => {
             task.alloyType?.name ?? ''
           }`,
           startLabel: `${format(start, 'dd MMM HH:mm')} → ${format(end, 'HH:mm')}`,
-          startOffset: differenceInMinutes(start, minDate),
+          startOffset: differenceInMinutes(start, minDateValue),
           duration: Math.max(differenceInMinutes(end, start), 1),
           color: statusColors[task.status],
           status: task.status,
@@ -96,6 +96,7 @@ export const TaskSchedule = ({ tasks }: Props) => {
         };
       })
       .sort((a, b) => a.startOffset - b.startOffset);
+    return { chartData: chartDataResult, minDate: minDateValue };
   }, [tasks]);
 
   const maxMinutes = useMemo(() => {
@@ -147,7 +148,11 @@ export const TaskSchedule = ({ tasks }: Props) => {
               <XAxis
                 type="number"
                 domain={[0, maxMinutes]}
-                tickFormatter={(value) => `${Math.round(value / 60)}h`}
+                tickFormatter={(value) => {
+                  if (!minDate) return `${Math.round(value / 60)}h`;
+                  const date = new Date(minDate.getTime() + value * 60 * 1000);
+                  return format(date, 'dd.MM HH:mm');
+                }}
               />
               <YAxis
                 dataKey="label"

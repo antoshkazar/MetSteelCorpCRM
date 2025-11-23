@@ -9,6 +9,7 @@ import {
   CreateZoneDialog,
 } from '../features/warehouse/components/WarehouseDialogs';
 import { useLocale } from '../i18n';
+import type { Warehouse, WarehouseZone, WarehouseCell } from '../features/warehouse/types';
 
 type DialogType = 'warehouse' | 'zone' | 'cell' | null;
 
@@ -16,6 +17,7 @@ const WarehouseStructurePage = () => {
   const { data, isLoading } = useWarehousesStructure();
   const { t } = useLocale();
   const [dialog, setDialog] = useState<DialogType>(null);
+  const [editItem, setEditItem] = useState<Warehouse | WarehouseZone | WarehouseCell | null>(null);
 
   const zoneCount = useMemo(
     () => data?.reduce((acc, warehouse) => acc + (warehouse.zones?.length ?? 0), 0) ?? 0,
@@ -24,6 +26,31 @@ const WarehouseStructurePage = () => {
 
   const hasWarehouses = (data?.length ?? 0) > 0;
   const hasZones = zoneCount > 0;
+
+  const handleEditWarehouse = (warehouse: Warehouse) => {
+    setEditItem(warehouse);
+    setDialog('warehouse');
+  };
+
+  const handleEditZone = (zone: WarehouseZone) => {
+    setEditItem(zone);
+    setDialog('zone');
+  };
+
+  const handleEditCell = (cell: WarehouseCell) => {
+    setEditItem(cell);
+    setDialog('cell');
+  };
+
+  const handleCloseDialog = () => {
+    setDialog(null);
+    setEditItem(null);
+  };
+
+  const handleOpenCreate = (type: DialogType) => {
+    setEditItem(null);
+    setDialog(type);
+  };
 
   return (
     <>
@@ -39,14 +66,14 @@ const WarehouseStructurePage = () => {
               <Button
                 variant="contained"
                 startIcon={<AddIcon />}
-                onClick={() => setDialog('warehouse')}
+                onClick={() => handleOpenCreate('warehouse')}
               >
                 {t('warehouse.actions.addWarehouse')}
               </Button>
               <Button
                 variant="outlined"
                 startIcon={<AddIcon />}
-                onClick={() => setDialog('zone')}
+                onClick={() => handleOpenCreate('zone')}
                 disabled={!hasWarehouses}
               >
                 {t('warehouse.actions.addZone')}
@@ -54,7 +81,7 @@ const WarehouseStructurePage = () => {
               <Button
                 variant="outlined"
                 startIcon={<AddIcon />}
-                onClick={() => setDialog('cell')}
+                onClick={() => handleOpenCreate('cell')}
                 disabled={!hasZones}
               >
                 {t('warehouse.actions.addCell')}
@@ -67,18 +94,30 @@ const WarehouseStructurePage = () => {
             )}
           </Stack>
         </Paper>
-        <WarehouseStructureView warehouses={data} isLoading={isLoading} />
+        <WarehouseStructureView
+          warehouses={data}
+          isLoading={isLoading}
+          onEditWarehouse={handleEditWarehouse}
+          onEditZone={handleEditZone}
+          onEditCell={handleEditCell}
+        />
       </Stack>
-      <CreateWarehouseDialog open={dialog === 'warehouse'} onClose={() => setDialog(null)} />
+      <CreateWarehouseDialog
+        open={dialog === 'warehouse'}
+        onClose={handleCloseDialog}
+        item={editItem as Warehouse | undefined}
+      />
       <CreateZoneDialog
         open={dialog === 'zone'}
-        onClose={() => setDialog(null)}
+        onClose={handleCloseDialog}
         warehouses={data}
+        item={editItem as WarehouseZone | undefined}
       />
       <CreateCellDialog
         open={dialog === 'cell'}
-        onClose={() => setDialog(null)}
+        onClose={handleCloseDialog}
         warehouses={data}
+        item={editItem as WarehouseCell | undefined}
       />
     </>
   );

@@ -3,14 +3,21 @@ import {
   createWarehouse,
   createWarehouseCell,
   createWarehouseZone,
+  updateWarehouse,
+  updateWarehouseZone,
+  updateWarehouseCell,
   applyPlacement,
   fetchWarehousesStructure,
   requestPlacementSuggestion,
+  fetchBilletPlacementHistory,
 } from './api';
 import type {
   CreateWarehouseCellPayload,
   CreateWarehousePayload,
   CreateWarehouseZonePayload,
+  UpdateWarehousePayload,
+  UpdateWarehouseZonePayload,
+  UpdateWarehouseCellPayload,
   ApplyPlacementPayload,
   PlacementSuggestionRequest,
   PlacementSuggestionResponse,
@@ -79,5 +86,57 @@ export const useCreateWarehouseCell = () => {
       queryClient.invalidateQueries({ queryKey: ['warehouses-structure'], exact: false });
       queryClient.refetchQueries({ queryKey: ['warehouses-structure'] });
     },
+  });
+};
+
+export const useUpdateWarehouse = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: UpdateWarehousePayload }) =>
+      updateWarehouse(id, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['warehouses-structure'] });
+    },
+  });
+};
+
+export const useUpdateWarehouseZone = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      zoneId,
+      payload,
+    }: {
+      zoneId: string;
+      payload: UpdateWarehouseZonePayload;
+    }) => updateWarehouseZone(zoneId, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['warehouses-structure'] });
+    },
+  });
+};
+
+export const useUpdateWarehouseCell = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      cellId,
+      payload,
+    }: {
+      cellId: string;
+      payload: UpdateWarehouseCellPayload;
+    }) => updateWarehouseCell(cellId, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['warehouses-structure'] });
+      queryClient.refetchQueries({ queryKey: ['warehouses-structure'] });
+    },
+  });
+};
+
+export const useBilletPlacementHistory = (billetId: string | null) => {
+  return useQuery({
+    queryKey: ['billet-placement-history', billetId],
+    queryFn: () => fetchBilletPlacementHistory(billetId!),
+    enabled: !!billetId,
   });
 };

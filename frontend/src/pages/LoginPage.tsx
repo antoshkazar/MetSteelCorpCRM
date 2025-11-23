@@ -83,6 +83,7 @@ const LoginPage = () => {
             component="form"
             spacing={2}
             onSubmit={handleSubmit(onSubmit)}
+            sx={{ width: '100%' }}
           >
             <Controller
               name="email"

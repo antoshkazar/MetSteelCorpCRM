@@ -19,7 +19,6 @@ import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
 import { Controller, useFieldArray, useForm } from 'react-hook-form';
 import { useEffect, useMemo, useState } from 'react';
-import axios from 'axios';
 import { useLocale } from '../../../i18n';
 import {
   useAlloyTypes,
@@ -102,11 +101,9 @@ export const CompleteTaskDialog = ({ open, onClose, task }: Props) => {
   };
 
   const calculateMass = (billet: BilletInput, alloy: AlloyType | undefined): number | null => {
-    if (billet.massKg !== undefined && billet.massKg !== null && billet.massKg !== '') {
-      const mass = Number(billet.massKg);
-      if (!isNaN(mass) && mass > 0) {
-        return mass;
-      }
+    const explicitMass = Number(billet.massKg);
+    if (!Number.isNaN(explicitMass) && explicitMass > 0) {
+      return explicitMass;
     }
     if (alloy?.densityKgM3) {
       const volume = calculateVolume(billet);
@@ -142,7 +139,7 @@ export const CompleteTaskDialog = ({ open, onClose, task }: Props) => {
           widthMm: Number(b.widthMm),
           heightMm: Number(b.heightMm),
           quantity: Number(b.quantity ?? 1),
-          ...(b.massKg && b.massKg > 0 ? { massKg: Number(b.massKg) } : {}),
+          ...(Number(b.massKg) > 0 ? { massKg: Number(b.massKg) } : {}),
         })),
       };
       await completeMutation.mutateAsync({ id: task.id, payload });
@@ -397,4 +394,3 @@ export const CompleteTaskDialog = ({ open, onClose, task }: Props) => {
     </Dialog>
   );
 };
-

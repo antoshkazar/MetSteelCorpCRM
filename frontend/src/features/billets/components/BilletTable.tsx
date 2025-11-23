@@ -16,10 +16,13 @@ import {
   Alert,
 } from '@mui/material';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
+import HistoryIcon from '@mui/icons-material/History';
 import { useState } from 'react';
 import type { Billet, BilletStatus } from '../types';
 import { useLocale } from '../../../i18n';
 import { useUpdateBilletStatus } from '../hooks';
+import { getStatusColor, getStatusChipSx } from '../utils';
+import { BilletHistoryDialog } from './BilletHistoryDialog';
 
 interface Props {
   billets?: Billet[];
@@ -39,6 +42,8 @@ export const BilletTable = ({ billets, isLoading }: Props) => {
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [snackbar, setSnackbar] = useState<{ message: string; severity: 'success' | 'error' } | null>(null);
+  const [historyDialogOpen, setHistoryDialogOpen] = useState(false);
+  const [historyBilletId, setHistoryBilletId] = useState<string | null>(null);
 
   const handleOpenMenu = (event: React.MouseEvent<HTMLButtonElement>, billet: Billet) => {
     setAnchorEl(event.currentTarget);
@@ -61,6 +66,12 @@ export const BilletTable = ({ billets, isLoading }: Props) => {
     } finally {
       handleCloseMenu();
     }
+  };
+
+  const handleShowHistory = (billet: Billet) => {
+    setHistoryBilletId(billet.id);
+    setHistoryDialogOpen(true);
+    handleCloseMenu();
   };
 
   return (
@@ -112,13 +123,8 @@ export const BilletTable = ({ billets, isLoading }: Props) => {
                   <Chip
                     label={t(`billets.status.${billet.status}`)}
                     size="small"
-                    color={
-                      billet.status === 'SHIPPED'
-                        ? 'success'
-                        : billet.status === 'LOADING'
-                          ? 'warning'
-                          : 'default'
-                    }
+                    color={getStatusColor(billet.status)}
+                    sx={getStatusChipSx(billet.status)}
                   />
                 </TableCell>
                 <TableCell align="right">
@@ -136,12 +142,24 @@ export const BilletTable = ({ billets, isLoading }: Props) => {
         open={Boolean(anchorEl)}
         onClose={handleCloseMenu}
       >
+        <MenuItem onClick={() => selectedId && handleShowHistory(billets?.find(b => b.id === selectedId)!)}>
+          <HistoryIcon fontSize="small" sx={{ mr: 1 }} />
+          {t('billets.history.view')}
+        </MenuItem>
         {statusOptions.map((status) => (
           <MenuItem key={status} onClick={() => handleStatusChange(status)}>
             {t(`billets.status.${status}`)}
           </MenuItem>
         ))}
       </Menu>
+      <BilletHistoryDialog
+        open={historyDialogOpen}
+        onClose={() => {
+          setHistoryDialogOpen(false);
+          setHistoryBilletId(null);
+        }}
+        billetId={historyBilletId}
+      />
       <Snackbar
         open={Boolean(snackbar)}
         autoHideDuration={4000}

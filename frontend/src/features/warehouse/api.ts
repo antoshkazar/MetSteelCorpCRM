@@ -3,6 +3,9 @@ import type {
   CreateWarehouseCellPayload,
   CreateWarehousePayload,
   CreateWarehouseZonePayload,
+  UpdateWarehousePayload,
+  UpdateWarehouseZonePayload,
+  UpdateWarehouseCellPayload,
   PlacementSuggestionRequest,
   PlacementSuggestionResponse,
   Warehouse,
@@ -62,5 +65,50 @@ export const createWarehouseCell = async (
 
 export const applyPlacement = async (payload: ApplyPlacementPayload) => {
   const { data } = await apiClient.post('/warehouses/apply-placement', payload);
+  return data;
+};
+
+export const updateWarehouse = async (
+  id: string,
+  payload: UpdateWarehousePayload,
+) => {
+  const { data } = await apiClient.patch(`/warehouses/${id}`, payload);
+  return data;
+};
+
+export const updateWarehouseZone = async (
+  zoneId: string,
+  payload: UpdateWarehouseZonePayload,
+) => {
+  const { data } = await apiClient.patch(`/warehouses/zones/${zoneId}`, payload);
+  return data;
+};
+
+export const updateWarehouseCell = async (
+  cellId: string,
+  payload: UpdateWarehouseCellPayload,
+) => {
+  const { data } = await apiClient.patch(`/warehouses/cells/${cellId}`, payload);
+  return data;
+};
+
+export interface PlacementHistoryEntry {
+  id: string;
+  timestamp: string;
+  fromZone?: { id: string; code: string } | null;
+  toZone?: { id: string; code: string } | null;
+  fromCell?: { id: string; code: string } | null;
+  toCell?: { id: string; code: string } | null;
+  user?: { id: string; fullName: string } | null;
+  comment?: string | null;
+  toPositionXmm?: number | null;
+  toPositionYmm?: number | null;
+  toPositionZmm?: number | null;
+}
+
+export const fetchBilletPlacementHistory = async (
+  billetId: string,
+): Promise<PlacementHistoryEntry[]> => {
+  const { data } = await apiClient.get(`/warehouses/billets/${billetId}/history`);
   return data;
 };

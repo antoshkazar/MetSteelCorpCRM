@@ -34,7 +34,19 @@ export const TaskFilters = ({
   const handleFieldChange = (
     event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) => {
-    onChange({ ...filters, [event.target.name]: event.target.value });
+    const value = event.target.value;
+    const fieldName = event.target.name;
+    const newFilters = { ...filters };
+    
+    if (value === '' && (fieldName === 'furnaceId' || fieldName === 'alloyTypeId' || fieldName === 'dateFrom' || fieldName === 'dateTo')) {
+      delete newFilters[fieldName as keyof SmeltingFilters];
+    } else if (fieldName === 'status') {
+      newFilters.status = (value === 'ALL' ? 'ALL' : value) as SmeltingTaskStatus | 'ALL';
+    } else {
+      newFilters[fieldName as keyof SmeltingFilters] = value as any;
+    }
+    
+    onChange(newFilters);
   };
 
   const handleReset = () => {

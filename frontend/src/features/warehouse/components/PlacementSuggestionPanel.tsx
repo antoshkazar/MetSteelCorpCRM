@@ -22,7 +22,7 @@ import { useMemo, useState } from 'react';
 import type { Billet } from '../../billets/types';
 import type { Warehouse } from '../types';
 import { useLocale } from '../../../i18n';
-import { usePlacementSuggestion } from '../hooks';
+import { usePlacementSuggestion, useApplyPlacement } from '../hooks';
 
 interface Props {
   billets?: Billet[];
@@ -37,6 +37,7 @@ export const PlacementSuggestionPanel = ({
 }: Props) => {
   const { t } = useLocale();
   const suggestionMutation = usePlacementSuggestion();
+  const applyPlacementMutation = useApplyPlacement();
   const [selectedBillets, setSelectedBillets] = useState<string[]>([]);
   const [warehouseId, setWarehouseId] = useState('');
   const [zoneId, setZoneId] = useState('');
@@ -112,6 +113,39 @@ export const PlacementSuggestionPanel = ({
   const skippedBillets = selectedSuggestions?.suggestions.filter(
     (s) => s.status === 'SKIPPED',
   );
+
+  const handleApply = async () => {
+    if (!selectedSuggestions) return;
+    const placements = selectedSuggestions.suggestions
+      .filter((s) => s.status === 'PLACED' && s.cellId)
+      .map((s) => ({
+        billetId: s.billetId,
+        cellId: s.cellId as string,
+        positionXmm: s.position?.xMm,
+        positionYmm: s.position?.yMm,
+        positionZmm: s.position?.zMm,
+      }));
+    if (!placements.length) {
+      setSnackbar({
+        severity: 'error',
+        message: t('warehouse.placement.noPlacements'),
+      });
+      return;
+    }
+    try {
+      await applyPlacementMutation.mutateAsync({ assignments: placements });
+      setSnackbar({
+        severity: 'success',
+        message: t('warehouse.placement.applied'),
+      });
+    } catch (error) {
+      console.error(error);
+      setSnackbar({
+        severity: 'error',
+        message: t('warehouse.placement.errorApply'),
+      });
+    }
+  };
 
   return (
     <Stack spacing={3}>
@@ -216,6 +250,28 @@ export const PlacementSuggestionPanel = ({
           <Typography variant="h6" mb={2}>
             {t('warehouse.placement.results')}
           </Typography>
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            spacing={2}
+            alignItems={{ xs: 'stretch', sm: 'center' }}
+            mb={2}
+          >
+            <Button
+              variant="contained"
+              onClick={handleApply}
+              disabled={applyPlacementMutation.isPending}
+            >
+              {t('warehouse.placement.apply')}
+            </Button>
+          </Stack>
+          {skippedBillets && skippedBillets.length > 0 && (
+            <Box mb={2}>
+              <Alert severity="warning">
+                {t('warehouse.placement.skipped')}{' '}
+                {skippedBillets.map((entry) => entry.billetId).join(', ')}
+              </Alert>
+            </Box>
+          )}
           {groupedByCell.size === 0 ? (
             <Typography color="text.secondary">
               {t('warehouse.placement.noCells')}
@@ -245,14 +301,6 @@ export const PlacementSuggestionPanel = ({
               ))}
             </Stack>
           )}
-          {skippedBillets && skippedBillets.length > 0 && (
-            <Box mt={3}>
-              <Alert severity="warning">
-                {t('warehouse.placement.skipped')}{' '}
-                {skippedBillets.map((entry) => entry.billetId).join(', ')}
-              </Alert>
-            </Box>
-          )}
         </Paper>
       )}
 
@@ -273,4 +321,3 @@ export const PlacementSuggestionPanel = ({
     </Stack>
   );
 };
-

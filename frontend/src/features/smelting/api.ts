@@ -7,6 +7,7 @@ import type {
   SmeltingTask,
   CreateFurnacePayload,
   CreateSmeltingTaskPayload,
+  CompleteTaskPayload,
 } from './types';
 export const fetchFurnaces = async (): Promise<Furnace[]> => {
   const { data } = await apiClient.get('/furnaces');
@@ -73,6 +74,24 @@ export interface UserSummary {
 
 export const fetchUsers = async (): Promise<UserSummary[]> => {
   const { data } = await apiClient.get('/users/assignable/list');
+  return data;
+};
+
+export const startSmeltingTask = async (id: string): Promise<SmeltingTask> => {
+  const { data } = await apiClient.post(`/smelting-tasks/${id}/start`);
+  return data;
+};
+
+export const completeSmeltingTask = async (
+  id: string,
+  payload: CompleteTaskPayload,
+): Promise<SmeltingTask> => {
+  const { data } = await apiClient.post(`/smelting-tasks/${id}/complete`, payload);
+  return data;
+};
+
+export const cancelSmeltingTask = async (id: string): Promise<SmeltingTask> => {
+  const { data } = await apiClient.post(`/smelting-tasks/${id}/cancel`);
   return data;
 };
 

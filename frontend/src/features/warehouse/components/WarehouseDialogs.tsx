@@ -455,6 +455,7 @@ export const CreateCellDialog = ({
   }, [open, reset]);
 
   const watchWarehouseId = useWatch({ control, name: 'warehouseId' });
+  const watchZoneId = useWatch({ control, name: 'zoneId' });
 
   const zones = useMemo(() => {
     if (!warehouses || !watchWarehouseId) return [];
@@ -465,25 +466,32 @@ export const CreateCellDialog = ({
   const onSubmit = async (values: CellFormValues) => {
     setSubmitError(null);
     try {
+      const payload = {
+        code: values.code.trim(),
+        lengthMm: Math.floor(Number(values.lengthMm)),
+        widthMm: Math.floor(Number(values.widthMm)),
+        heightMm: Math.floor(Number(values.heightMm)),
+        maxLoadKg: Number(values.maxLoadKg),
+        status: values.status,
+        ...(values.description?.trim() && { description: values.description.trim() }),
+      };
+      console.log('Creating cell with payload:', { zoneId: values.zoneId, payload });
       await mutation.mutateAsync({
         zoneId: values.zoneId,
-        payload: {
-          code: values.code,
-          lengthMm: Number(values.lengthMm),
-          widthMm: Number(values.widthMm),
-          heightMm: Number(values.heightMm),
-          maxLoadKg: Number(values.maxLoadKg),
-          status: values.status,
-          description: values.description?.trim()
-            ? values.description
-            : undefined,
-        },
+        payload,
       });
       onClose();
       reset();
-    } catch (error) {
+    } catch (error: any) {
       console.error('Failed to create cell', error);
-      setSubmitError(t('warehouse.forms.error.generic'));
+      const message = error?.response?.data?.message;
+      if (typeof message === 'string') {
+        setSubmitError(message);
+      } else if (Array.isArray(message)) {
+        setSubmitError(message.join(', '));
+      } else {
+        setSubmitError(t('warehouse.forms.error.generic'));
+      }
     }
   };
 
@@ -648,7 +656,7 @@ export const CreateCellDialog = ({
           type="submit"
           form="create-cell-form"
           variant="contained"
-          disabled={isSubmitting}
+          disabled={isSubmitting || !watchZoneId}
         >
           {t('common.save')}
         </Button>

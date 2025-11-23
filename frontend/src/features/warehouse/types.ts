@@ -91,3 +91,13 @@ export interface PlacementSuggestionResponse {
   cellUtilization: CellUtilization[];
 }
 
+export interface ApplyPlacementPayload {
+  assignments: Array<{
+    billetId: string;
+    cellId: string;
+    positionXmm?: number;
+    positionYmm?: number;
+    positionZmm?: number;
+    comment?: string;
+  }>;
+}

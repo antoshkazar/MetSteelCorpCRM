@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
+  cancelSmeltingTask,
+  completeSmeltingTask,
   createFurnace,
   createSmeltingTask,
   fetchAlloyTypes,
@@ -8,10 +10,12 @@ import {
   fetchFurnaceTypes,
   fetchSmeltingTasks,
   fetchUsers,
+  startSmeltingTask,
   updateFurnace,
   updateSmeltingTask,
 } from './api';
 import type {
+  CompleteTaskPayload,
   CreateFurnacePayload,
   CreateSmeltingTaskPayload,
   Furnace,
@@ -104,6 +108,55 @@ export const useUpdateSmeltingTask = () => {
       id: string;
       payload: Partial<CreateSmeltingTaskPayload>;
     }) => updateSmeltingTask(id, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ['smelting-tasks'],
+        exact: false,
+      });
+    },
+  });
+};
+
+export const useStartSmeltingTask = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => startSmeltingTask(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ['smelting-tasks'],
+        exact: false,
+      });
+    },
+  });
+};
+
+export const useCompleteSmeltingTask = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: string;
+      payload: CompleteTaskPayload;
+    }) => completeSmeltingTask(id, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ['smelting-tasks'],
+        exact: false,
+      });
+      queryClient.invalidateQueries({
+        queryKey: ['billets'],
+        exact: false,
+      });
+    },
+  });
+};
+
+export const useCancelSmeltingTask = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => cancelSmeltingTask(id),
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: ['smelting-tasks'],

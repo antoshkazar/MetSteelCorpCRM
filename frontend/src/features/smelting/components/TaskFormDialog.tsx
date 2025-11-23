@@ -78,8 +78,28 @@ export const TaskFormDialog = ({ open, onClose, task }: Props) => {
     return end > start ? true : t('smelting.tasks.validation.endAfterStart');
   };
 
+  const validateFurnaceStatus = () => {
+    const furnaceId = getValues('furnaceId');
+    if (!furnaceId) return true;
+    const furnace = furnaces?.find((f) => f.id === furnaceId);
+    if (furnace?.status === 'MAINTENANCE') {
+      return t('smelting.tasks.validation.furnaceMaintenance');
+    }
+    return true;
+  };
+
+  const availableFurnaces = furnaces?.filter((f) => f.status === 'IN_SERVICE') ?? [];
+
   const onSubmit = async (values: FormValues) => {
     setSubmitError(null);
+    
+    // Проверка статуса печи
+    const selectedFurnace = furnaces?.find((f) => f.id === values.furnaceId);
+    if (selectedFurnace?.status === 'MAINTENANCE' && !task) {
+      setSubmitError(t('smelting.tasks.validation.furnaceMaintenance'));
+      return;
+    }
+    
     const payload = {
       furnaceId: values.furnaceId,
       alloyTypeId: values.alloyTypeId,
@@ -136,19 +156,32 @@ export const TaskFormDialog = ({ open, onClose, task }: Props) => {
               <Controller
                 name="furnaceId"
                 control={control}
-                rules={{ required: true }}
-                render={({ field }) => (
+                rules={{ required: true, validate: validateFurnaceStatus }}
+                render={({ field, fieldState }) => (
                   <TextField
                     {...field}
                     select
                     label={t('smelting.tasks.fields.furnace')}
                     fullWidth
+                    error={!!fieldState.error}
+                    helperText={fieldState.error?.message}
                   >
-                    {furnaces?.map((furnace) => (
-                      <MenuItem key={furnace.id} value={furnace.id}>
-                        {furnace.name}
-                      </MenuItem>
-                    ))}
+                    {!task ? (
+                      // При создании показываем только печи в статусе IN_SERVICE
+                      availableFurnaces.map((furnace) => (
+                        <MenuItem key={furnace.id} value={furnace.id}>
+                          {furnace.name}
+                        </MenuItem>
+                      ))
+                    ) : (
+                      // При редактировании показываем все печи, но с предупреждением
+                      furnaces?.map((furnace) => (
+                        <MenuItem key={furnace.id} value={furnace.id}>
+                          {furnace.name}
+                          {furnace.status === 'MAINTENANCE' ? ' (MAINTENANCE)' : ''}
+                        </MenuItem>
+                      ))
+                    )}
                   </TextField>
                 )}
               />

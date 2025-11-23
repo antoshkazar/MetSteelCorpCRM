@@ -2,6 +2,7 @@ import {
   Accordion,
   AccordionDetails,
   AccordionSummary,
+  Box,
   Chip,
   LinearProgress,
   Paper,
@@ -19,6 +20,7 @@ interface Props {
 }
 
 const CellCard = ({ cell }: { cell: WarehouseCell }) => {
+  const { t } = useLocale();
   const loadPct = cell.maxLoadKg
     ? Math.min(
         100,
@@ -26,7 +28,7 @@ const CellCard = ({ cell }: { cell: WarehouseCell }) => {
       )
     : 0;
   return (
-    <Paper variant="outlined" sx={{ p: 2 }}>
+    <Paper variant="outlined" sx={{ p: 2, width: '100%', height: '100%' }}>
       <Stack spacing={1}>
         <Typography variant="subtitle1" fontWeight={600}>
           {cell.code}
@@ -35,7 +37,7 @@ const CellCard = ({ cell }: { cell: WarehouseCell }) => {
           {cell.lengthMm} × {cell.widthMm} × {cell.heightMm} mm
         </Typography>
         <Typography variant="body2">
-          Load: {cell.currentLoadKg?.toLocaleString() ?? 0} /{' '}
+          {t('warehouse.cell.load')}: {cell.currentLoadKg?.toLocaleString() ?? 0} /{' '}
           {cell.maxLoadKg?.toLocaleString()} kg
         </Typography>
         <LinearProgress
@@ -44,10 +46,10 @@ const CellCard = ({ cell }: { cell: WarehouseCell }) => {
           sx={{ height: 8, borderRadius: 5 }}
         />
         <Typography variant="caption" color="text.secondary">
-          Utilization {loadPct}%
+          {t('warehouse.cell.utilization')} {loadPct}%
         </Typography>
         <Typography variant="caption" color="text.secondary">
-          Billets: {cell.placedBilletsCount ?? '—'}
+          {t('warehouse.cell.billets')}: {cell.placedBilletsCount ?? '—'}
         </Typography>
       </Stack>
     </Paper>
@@ -93,7 +95,16 @@ export const WarehouseStructureView = ({ warehouses, isLoading }: Props) => {
           <AccordionDetails>
             <Stack spacing={2}>
               {warehouse.zones?.map((zone) => (
-                <Paper key={zone.id} variant="outlined" sx={{ p: 2 }}>
+                <Paper
+                  key={zone.id}
+                  variant="outlined"
+                  sx={{
+                    p: 2,
+                    bgcolor: 'background.default',
+                    border: '1px solid',
+                    borderColor: 'divider',
+                  }}
+                >
                   <Stack spacing={1}>
                     <Stack
                       direction={{ xs: 'column', md: 'row' }}
@@ -112,15 +123,22 @@ export const WarehouseStructureView = ({ warehouses, isLoading }: Props) => {
                       {zone.description ?? t('warehouse.structure.noDescription')}
                     </Typography>
                     {zone.cells && zone.cells.length > 0 ? (
-                      <Stack
-                        direction={{ xs: 'column', md: 'row' }}
-                        spacing={2}
-                        flexWrap="wrap"
+                      <Box
+                        sx={{
+                          display: 'grid',
+                          gridTemplateColumns: {
+                            xs: '1fr',
+                            sm: 'repeat(2, 1fr)',
+                            md: 'repeat(3, 1fr)',
+                            lg: 'repeat(4, 1fr)',
+                          },
+                          gap: 2,
+                        }}
                       >
                         {zone.cells.map((cell) => (
                           <CellCard key={cell.id} cell={cell} />
                         ))}
-                      </Stack>
+                      </Box>
                     ) : (
                       <Typography variant="body2" color="text.secondary">
                         {t('warehouse.structure.noCells')}

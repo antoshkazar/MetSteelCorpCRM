@@ -3,6 +3,7 @@ import {
   createWarehouse,
   createWarehouseCell,
   createWarehouseZone,
+  applyPlacement,
   fetchWarehousesStructure,
   requestPlacementSuggestion,
 } from './api';
@@ -10,6 +11,7 @@ import type {
   CreateWarehouseCellPayload,
   CreateWarehousePayload,
   CreateWarehouseZonePayload,
+  ApplyPlacementPayload,
   PlacementSuggestionRequest,
   PlacementSuggestionResponse,
 } from './types';
@@ -24,6 +26,17 @@ export const usePlacementSuggestion = () =>
   useMutation<PlacementSuggestionResponse, Error, PlacementSuggestionRequest>({
     mutationFn: (payload) => requestPlacementSuggestion(payload),
   });
+
+export const useApplyPlacement = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: ApplyPlacementPayload) => applyPlacement(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['warehouses-structure'] });
+      queryClient.invalidateQueries({ queryKey: ['billets'], exact: false });
+    },
+  });
+};
 
 export const useCreateWarehouse = () => {
   const queryClient = useQueryClient();
@@ -62,8 +75,9 @@ export const useCreateWarehouseCell = () => {
       payload: CreateWarehouseCellPayload;
     }) => createWarehouseCell(zoneId, payload),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['warehouses-structure'] });
+      // Инвалидируем кэш и принудительно обновляем данные
+      queryClient.invalidateQueries({ queryKey: ['warehouses-structure'], exact: false });
+      queryClient.refetchQueries({ queryKey: ['warehouses-structure'] });
     },
   });
 };
-

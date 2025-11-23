@@ -6,10 +6,20 @@ import type {
   PlacementSuggestionRequest,
   PlacementSuggestionResponse,
   Warehouse,
+  ApplyPlacementPayload,
 } from './types';
 
 export const fetchWarehousesStructure = async (): Promise<Warehouse[]> => {
   const { data } = await apiClient.get('/warehouses');
+  console.log('Fetched warehouses structure:', data);
+  if (data && Array.isArray(data)) {
+    data.forEach((w: Warehouse) => {
+      console.log(`Warehouse ${w.name}: ${w.zones?.length ?? 0} zones`);
+      w.zones?.forEach((z) => {
+        console.log(`  Zone ${z.code}: ${z.cells?.length ?? 0} cells`);
+      });
+    });
+  }
   return data;
 };
 
@@ -50,3 +60,7 @@ export const createWarehouseCell = async (
   return data;
 };
 
+export const applyPlacement = async (payload: ApplyPlacementPayload) => {
+  const { data } = await apiClient.post('/warehouses/apply-placement', payload);
+  return data;
+};

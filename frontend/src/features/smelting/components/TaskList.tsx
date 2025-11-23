@@ -16,11 +16,19 @@ import {
 } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
 import AddIcon from '@mui/icons-material/Add';
+import PlayArrowIcon from '@mui/icons-material/PlayArrow';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import CancelIcon from '@mui/icons-material/Cancel';
 import { useState } from 'react';
 import { format } from 'date-fns';
 import { useLocale } from '../../../i18n';
 import type { SmeltingTask } from '../types';
 import { TaskFormDialog } from './TaskFormDialog';
+import { CompleteTaskDialog } from './CompleteTaskDialog';
+import {
+  useStartSmeltingTask,
+  useCancelSmeltingTask,
+} from '../hooks';
 
 interface Props {
   tasks?: SmeltingTask[];
@@ -33,16 +41,55 @@ const formatDate = (value: string) =>
 export const TaskList = ({ tasks, isLoading }: Props) => {
   const { t } = useLocale();
   const [open, setOpen] = useState(false);
+  const [completeOpen, setCompleteOpen] = useState(false);
   const [selected, setSelected] = useState<SmeltingTask | null>(null);
+  const [taskToComplete, setTaskToComplete] = useState<SmeltingTask | null>(null);
+  const startMutation = useStartSmeltingTask();
+  const cancelMutation = useCancelSmeltingTask();
 
   const handleCreate = () => {
     setSelected(null);
     setOpen(true);
   };
 
-  const handleEdit = (task: SmeltingTask) => {
+  const handleEdit = (task: SmeltingTask, event?: React.MouseEvent) => {
+    event?.preventDefault();
+    event?.stopPropagation();
     setSelected(task);
     setOpen(true);
+  };
+
+  const handleStart = async (task: SmeltingTask, event?: React.MouseEvent) => {
+    event?.preventDefault();
+    event?.stopPropagation();
+    try {
+      await startMutation.mutateAsync(task.id);
+    } catch (error) {
+      console.error('Failed to start task', error);
+    }
+  };
+
+  const handleComplete = (task: SmeltingTask, event?: React.MouseEvent) => {
+    if (event) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    if (!task) {
+      return;
+    }
+    setTaskToComplete(task);
+    setCompleteOpen(true);
+  };
+
+  const handleCancel = async (task: SmeltingTask, event?: React.MouseEvent) => {
+    event?.preventDefault();
+    event?.stopPropagation();
+    if (!confirm(t('smelting.tasks.cancel.confirm'))) return;
+    try {
+      await cancelMutation.mutateAsync(task.id);
+    } catch (error) {
+      console.error('Failed to cancel task', error);
+    }
   };
 
   return (
@@ -87,7 +134,17 @@ export const TaskList = ({ tasks, isLoading }: Props) => {
           </TableHead>
           <TableBody>
             {tasks?.map((task) => (
-              <TableRow key={task.id} hover>
+              <TableRow
+                key={task.id}
+                hover
+                onClick={(e) => {
+                  // Предотвращаем всплытие только если клик не на кнопке действия
+                  const target = e.target as HTMLElement;
+                  if (target.closest('button, [role="button"]')) {
+                    e.stopPropagation();
+                  }
+                }}
+              >
                 <TableCell>
                   <Typography fontWeight={600}>
                     {task.furnace?.name ?? '—'}
@@ -131,9 +188,65 @@ export const TaskList = ({ tasks, isLoading }: Props) => {
                   />
                 </TableCell>
                 <TableCell align="right">
-                  <IconButton onClick={() => handleEdit(task)}>
-                    <EditIcon fontSize="small" />
-                  </IconButton>
+                  <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+                    {task.status === 'PLANNED' && (
+                      <IconButton
+                        type="button"
+                        size="small"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleStart(task, e);
+                        }}
+                        title={t('smelting.tasks.actions.start')}
+                        color="primary"
+                      >
+                        <PlayArrowIcon fontSize="small" />
+                      </IconButton>
+                    )}
+                    {task.status === 'IN_PROGRESS' && (
+                      <IconButton
+                        type="button"
+                        size="small"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleComplete(task, e);
+                        }}
+                        title={t('smelting.tasks.actions.complete')}
+                        color="success"
+                      >
+                        <CheckCircleIcon fontSize="small" />
+                      </IconButton>
+                    )}
+                    {(task.status === 'PLANNED' || task.status === 'IN_PROGRESS') && (
+                      <IconButton
+                        type="button"
+                        size="small"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleCancel(task, e);
+                        }}
+                        title={t('smelting.tasks.actions.cancel')}
+                        color="error"
+                      >
+                        <CancelIcon fontSize="small" />
+                      </IconButton>
+                    )}
+                    <IconButton
+                      type="button"
+                      size="small"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        handleEdit(task, e);
+                      }}
+                      title={t('smelting.tasks.actions.edit')}
+                    >
+                      <EditIcon fontSize="small" />
+                    </IconButton>
+                  </Stack>
                 </TableCell>
               </TableRow>
             ))}
@@ -145,6 +258,16 @@ export const TaskList = ({ tasks, isLoading }: Props) => {
           open={open}
           onClose={() => setOpen(false)}
           task={selected ?? undefined}
+        />
+      )}
+      {taskToComplete && (
+        <CompleteTaskDialog
+          open={completeOpen}
+          onClose={() => {
+            setCompleteOpen(false);
+            setTaskToComplete(null);
+          }}
+          task={taskToComplete}
         />
       )}
     </Paper>

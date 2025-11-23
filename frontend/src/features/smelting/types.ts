@@ -8,6 +8,7 @@ export interface FurnaceType {
 export interface AlloyType {
   id: string;
   name: string;
+  densityKgM3?: number;
 }
 
 export interface Furnace {
@@ -75,5 +76,18 @@ export interface CreateSmeltingTaskPayload {
   plannedEndAt: string;
   status?: SmeltingTaskStatus;
   notes?: string;
+}
+
+export interface BilletInput {
+  lengthMm: number;
+  widthMm: number;
+  heightMm: number;
+  massKg?: number;
+  quantity?: number;
+  alloyTypeId?: string;
+}
+
+export interface CompleteTaskPayload {
+  billets?: BilletInput[];
 }
 

@@ -7,7 +7,6 @@ import WarehouseStructurePage from '../pages/WarehouseStructurePage';
 import PlacementSuggestionPage from '../pages/PlacementSuggestionPage';
 import LogisticsPage from '../pages/LogisticsPage';
 import OrdersPage from '../pages/OrdersPage';
-import ReferenceDataPage from '../pages/ReferenceDataPage';
 import LoginPage from '../pages/LoginPage';
 import { ProtectedLayout } from '../components/ProtectedLayout';
 
@@ -23,7 +22,6 @@ const AppRoutes = () => (
       <Route path="/warehouse/placement" element={<PlacementSuggestionPage />} />
       <Route path="/logistics" element={<LogisticsPage />} />
       <Route path="/orders" element={<OrdersPage />} />
-      <Route path="/admin/reference" element={<ReferenceDataPage />} />
     </Route>
   </Routes>
 );

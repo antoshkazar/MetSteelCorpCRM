@@ -24,12 +24,19 @@ interface Props {
   isLoading: boolean;
   onAddTrip?: () => void;
   onAssignBillets?: (trip: Trip) => void;
+  onSelectTrip?: (trip: Trip) => void;
 }
 
 const formatDate = (value: string | null | undefined) =>
   value ? format(new Date(value), 'dd MMM HH:mm') : '—';
 
-export const TripsTable = ({ trips, isLoading, onAddTrip, onAssignBillets }: Props) => {
+export const TripsTable = ({
+  trips,
+  isLoading,
+  onAddTrip,
+  onAssignBillets,
+  onSelectTrip,
+}: Props) => {
   const { t } = useLocale();
   const updateTripMutation = useUpdateTrip();
 
@@ -97,7 +104,12 @@ export const TripsTable = ({ trips, isLoading, onAddTrip, onAssignBillets }: Pro
             </TableHead>
             <TableBody>
               {trips?.map((trip) => (
-                <TableRow key={trip.id} hover>
+                <TableRow
+                  key={trip.id}
+                  hover
+                  onClick={() => onSelectTrip?.(trip)}
+                  sx={{ cursor: onSelectTrip ? 'pointer' : 'default' }}
+                >
                 <TableCell>
                   <Typography fontWeight={600}>
                     {trip.machine?.registrationNumber}

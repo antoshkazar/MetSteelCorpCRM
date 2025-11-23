@@ -6,7 +6,6 @@ import CategoryIcon from '@mui/icons-material/Category';
 import WarehouseIcon from '@mui/icons-material/Warehouse';
 import LocalShippingIcon from '@mui/icons-material/LocalShipping';
 import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
-import SettingsIcon from '@mui/icons-material/Settings';
 import type { Translator } from './i18n';
 
 export interface NavItem {
@@ -73,16 +72,6 @@ export const createNavigationSections = (t: Translator): NavSection[] => [
         label: t('nav.orders'),
         path: '/orders',
         icon: <ShoppingCartIcon fontSize="small" />,
-      },
-    ],
-  },
-  {
-    title: t('nav.admin'),
-    items: [
-      {
-        label: t('nav.reference'),
-        path: '/admin/reference',
-        icon: <SettingsIcon fontSize="small" />,
       },
     ],
   },

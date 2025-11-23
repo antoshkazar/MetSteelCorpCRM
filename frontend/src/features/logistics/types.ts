@@ -36,6 +36,10 @@ export interface TripBillet {
   billet?: {
     id: string;
     barcode?: string;
+    lengthMm?: number;
+    widthMm?: number;
+    heightMm?: number;
+    status?: string;
     massKg: number;
   };
   layerIndex: number;

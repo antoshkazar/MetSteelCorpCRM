@@ -11,12 +11,14 @@ import { TripFormDialog } from '../features/logistics/components/TripFormDialog'
 import { AssignTripBilletsDialog } from '../features/logistics/components/AssignTripBilletsDialog';
 import { useState } from 'react';
 import type { Trip } from '../features/logistics/types';
+import { Trip3DLoadView } from '../features/logistics/components/Trip3DLoadView';
 
 const LogisticsPage = () => {
   const { t } = useLocale();
   const [machineDialogOpen, setMachineDialogOpen] = useState(false);
   const [tripDialogOpen, setTripDialogOpen] = useState(false);
   const [assignTrip, setAssignTrip] = useState<Trip | null>(null);
+  const [selectedTrip, setSelectedTrip] = useState<Trip | null>(null);
   const { data: machines, isLoading: machinesLoading } = useMachines();
   const { data: trips, isLoading: tripsLoading } = useTrips();
   const { data: billets, isLoading: billetsLoading } = useBillets({
@@ -44,7 +46,9 @@ const LogisticsPage = () => {
           isLoading={tripsLoading}
           onAddTrip={() => setTripDialogOpen(true)}
           onAssignBillets={(trip) => setAssignTrip(trip)}
+          onSelectTrip={(trip) => setSelectedTrip(trip)}
         />
+        <Trip3DLoadView trip={selectedTrip} />
       </Stack>
       <MachineFormDialog
         open={machineDialogOpen}

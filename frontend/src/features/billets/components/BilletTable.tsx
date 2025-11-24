@@ -1,5 +1,4 @@
 import {
-  Chip,
   CircularProgress,
   IconButton,
   Menu,
@@ -14,14 +13,16 @@ import {
   Typography,
   Snackbar,
   Alert,
+  Select,
 } from '@mui/material';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import HistoryIcon from '@mui/icons-material/History';
+import DeleteIcon from '@mui/icons-material/Delete';
 import { useState } from 'react';
 import type { Billet, BilletStatus } from '../types';
 import { useLocale } from '../../../i18n';
-import { useUpdateBilletStatus } from '../hooks';
-import { getStatusColor, getStatusChipSx } from '../utils';
+import { useUpdateBilletStatus, useDeleteBillet } from '../hooks';
+import { getStatusSelectStyles } from '../utils';
 import { BilletHistoryDialog } from './BilletHistoryDialog';
 
 interface Props {
@@ -39,6 +40,7 @@ const statusOptions: BilletStatus[] = [
 export const BilletTable = ({ billets, isLoading }: Props) => {
   const { t } = useLocale();
   const updateStatus = useUpdateBilletStatus();
+  const deleteBillet = useDeleteBillet();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [snackbar, setSnackbar] = useState<{ message: string; severity: 'success' | 'error' } | null>(null);
@@ -55,14 +57,24 @@ export const BilletTable = ({ billets, isLoading }: Props) => {
     setSelectedId(null);
   };
 
-  const handleStatusChange = async (status: BilletStatus) => {
-    if (!selectedId) return;
+  const handleStatusChange = async (billetId: string, status: BilletStatus) => {
     try {
-      await updateStatus.mutateAsync({ id: selectedId, status });
+      await updateStatus.mutateAsync({ id: billetId, status });
       setSnackbar({ message: t('billets.toast.statusUpdated'), severity: 'success' });
     } catch (error) {
       console.error(error);
       setSnackbar({ message: t('billets.toast.error'), severity: 'error' });
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!selectedId) return;
+    try {
+      await deleteBillet.mutateAsync(selectedId);
+      setSnackbar({ message: t('billets.toast.deleted'), severity: 'success' });
+    } catch (error) {
+      console.error(error);
+      setSnackbar({ message: t('billets.toast.deleteError'), severity: 'error' });
     } finally {
       handleCloseMenu();
     }
@@ -120,12 +132,43 @@ export const BilletTable = ({ billets, isLoading }: Props) => {
                 </TableCell>
                 <TableCell>{billet.massKg.toLocaleString()} kg</TableCell>
                 <TableCell>
-                  <Chip
-                    label={t(`billets.status.${billet.status}`)}
-                    size="small"
-                    color={getStatusColor(billet.status)}
-                    sx={getStatusChipSx(billet.status)}
-                  />
+                  {(() => {
+                    const statusStyles = getStatusSelectStyles(billet.status);
+                    return (
+                      <Select
+                        size="small"
+                        value={billet.status}
+                        onChange={(e) => handleStatusChange(billet.id, e.target.value as BilletStatus)}
+                        sx={{
+                          minWidth: 140,
+                          fontSize: 12,
+                          '& .MuiSelect-select': {
+                            color: statusStyles.color,
+                            bgcolor: statusStyles.bgcolor,
+                            borderRadius: 1,
+                            py: 0.5,
+                            px: 1,
+                            fontWeight: 500,
+                          },
+                          '& .MuiSelect-icon': {
+                            color: statusStyles.color,
+                          },
+                          '&:hover .MuiSelect-select': {
+                            bgcolor: statusStyles.hoverBgcolor || statusStyles.bgcolor,
+                          },
+                          '&.Mui-focused .MuiSelect-select': {
+                            bgcolor: statusStyles.hoverBgcolor || statusStyles.bgcolor,
+                          },
+                        }}
+                      >
+                        {statusOptions.map((status) => (
+                          <MenuItem key={status} value={status}>
+                            {t(`billets.status.${status}`)}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    );
+                  })()}
                 </TableCell>
                 <TableCell align="right">
                   <IconButton onClick={(event) => handleOpenMenu(event, billet)}>
@@ -146,11 +189,10 @@ export const BilletTable = ({ billets, isLoading }: Props) => {
           <HistoryIcon fontSize="small" sx={{ mr: 1 }} />
           {t('billets.history.view')}
         </MenuItem>
-        {statusOptions.map((status) => (
-          <MenuItem key={status} onClick={() => handleStatusChange(status)}>
-            {t(`billets.status.${status}`)}
-          </MenuItem>
-        ))}
+        <MenuItem onClick={handleDelete}>
+          <DeleteIcon fontSize="small" sx={{ mr: 1 }} />
+          {t('billets.delete')}
+        </MenuItem>
       </Menu>
       <BilletHistoryDialog
         open={historyDialogOpen}
@@ -177,4 +219,3 @@ export const BilletTable = ({ billets, isLoading }: Props) => {
     </Paper>
   );
 };
-

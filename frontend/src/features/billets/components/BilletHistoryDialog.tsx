@@ -42,6 +42,23 @@ export const BilletHistoryDialog = ({ open, onClose, billetId }: Props) => {
     return { from, to };
   };
 
+  const formatAction = (action: PlacementHistoryEntry['action']) => {
+    const key = `billets.history.actions.${action}`;
+    const translation = t(key as any);
+    return translation === key ? action : translation;
+  };
+
+  const formatTrip = (entry: PlacementHistoryEntry) => {
+    if (!entry.trip) {
+      return '—';
+    }
+    const machine = entry.trip.machine
+      ? `${entry.trip.machine.registrationNumber} · ${entry.trip.machine.machineType}`
+      : null;
+    const route = `${entry.trip.origin} → ${entry.trip.destination}`;
+    return machine ? `${machine} (${route})` : route;
+  };
+
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="md">
       <DialogTitle>{t('billets.history.title')}</DialogTitle>
@@ -59,31 +76,27 @@ export const BilletHistoryDialog = ({ open, onClose, billetId }: Props) => {
             <TableHead>
               <TableRow>
                 <TableCell>{t('billets.history.timestamp')}</TableCell>
+                <TableCell>{t('billets.history.action')}</TableCell>
                 <TableCell>{t('billets.history.from')}</TableCell>
                 <TableCell>{t('billets.history.to')}</TableCell>
+                <TableCell>{t('billets.history.trip')}</TableCell>
                 <TableCell>{t('billets.history.user')}</TableCell>
-                <TableCell>{t('billets.history.position')}</TableCell>
                 <TableCell>{t('billets.history.comment')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {history.map((entry) => {
                 const { from, to } = formatLocation(entry);
-                const position =
-                  entry.toPositionXmm !== null &&
-                  entry.toPositionYmm !== null &&
-                  entry.toPositionZmm !== null
-                    ? `${entry.toPositionXmm}, ${entry.toPositionYmm}, ${entry.toPositionZmm}`
-                    : '—';
                 return (
                   <TableRow key={entry.id}>
                     <TableCell>
                       {format(new Date(entry.timestamp), 'dd.MM.yyyy HH:mm')}
                     </TableCell>
+                    <TableCell>{formatAction(entry.action)}</TableCell>
                     <TableCell>{from}</TableCell>
                     <TableCell>{to}</TableCell>
+                    <TableCell>{formatTrip(entry)}</TableCell>
                     <TableCell>{entry.user?.fullName ?? '—'}</TableCell>
-                    <TableCell>{position}</TableCell>
                     <TableCell>{entry.comment ?? '—'}</TableCell>
                   </TableRow>
                 );
@@ -98,4 +111,3 @@ export const BilletHistoryDialog = ({ open, onClose, billetId }: Props) => {
     </Dialog>
   );
 };
-

@@ -41,3 +41,38 @@ export const getStatusChipSx = (status: BilletStatus) => {
   return undefined;
 };
 
+export const getStatusSelectStyles = (status: BilletStatus) => {
+  switch (status) {
+    case 'COOLING':
+      return {
+        color: 'white',
+        bgcolor: '#ff9800',
+        hoverBgcolor: '#f57c00',
+      };
+    case 'ON_WAREHOUSE':
+      return {
+        color: 'rgba(0, 0, 0, 0.87)',
+        bgcolor: '#ffc107',
+        hoverBgcolor: '#ffb300',
+      };
+    case 'LOADING':
+      return {
+        color: 'white',
+        bgcolor: '#2196f3',
+        hoverBgcolor: '#1976d2',
+      };
+    case 'SHIPPED':
+      return {
+        color: 'white',
+        bgcolor: '#4caf50',
+        hoverBgcolor: '#388e3c',
+      };
+    default:
+      return {
+        color: undefined,
+        bgcolor: undefined,
+        hoverBgcolor: undefined,
+      };
+  }
+};
+

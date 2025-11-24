@@ -11,7 +11,7 @@ import {
 } from '@mui/material';
 import { useEffect, useState, useMemo } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { useCreateTrip, useMachines } from '../hooks';
+import { useCreateTrip, useMachines, useTrips } from '../hooks';
 import type { CreateTripPayload, TripStatus } from '../types';
 import { useLocale } from '../../../i18n';
 
@@ -32,6 +32,7 @@ export const TripFormDialog = ({ open, onClose }: Props) => {
   const { t } = useLocale();
   const createMutation = useCreateTrip();
   const { data: machines } = useMachines();
+  const { data: trips } = useTrips();
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const firstAvailableMachine = useMemo(
@@ -124,21 +125,63 @@ export const TripFormDialog = ({ open, onClose }: Props) => {
             control={control}
             rules={{ required: true }}
             render={({ field, fieldState }) => (
-              <TextField
-                {...field}
-                label={t('logistics.trips.fields.machine')}
-                select
-                size="small"
-                fullWidth
-                error={!!fieldState.error}
-                helperText={fieldState.error ? t('logistics.trips.validation.machineRequired') : ''}
-              >
-                {(machines ?? []).map((machine) => (
-                  <MenuItem key={machine.id} value={machine.id}>
-                    {machine.registrationNumber} · {machine.machineType}
-                  </MenuItem>
-                ))}
-              </TextField>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'flex-start' }}>
+                <TextField
+                  {...field}
+                  label={t('logistics.trips.fields.machine')}
+                  select
+                  size="small"
+                  fullWidth
+                  error={!!fieldState.error}
+                  helperText={fieldState.error ? t('logistics.trips.validation.machineRequired') : ''}
+                >
+                  {(machines ?? []).map((machine) => (
+                    <MenuItem key={machine.id} value={machine.id}>
+                      {machine.registrationNumber} · {machine.machineType}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  onClick={() => {
+                    setSubmitError(null);
+                    const startStr = getValues('plannedDepartureAt');
+                    const endStr = getValues('plannedArrivalAt');
+                    if (!startStr || !endStr) {
+                      setSubmitError(t('logistics.trips.validation.windowRequiredForAuto'));
+                      return;
+                    }
+                    const start = new Date(startStr);
+                    const end = new Date(endStr);
+                    if (!(end > start)) {
+                      setSubmitError(t('logistics.trips.validation.endAfterStart') as string);
+                      return;
+                    }
+
+                    const candidates = (machines ?? []).filter((machine) => {
+                      if (machine.status === 'MAINTENANCE') return false;
+                      const overlapping = (trips ?? []).some((trip) => {
+                        if (!trip.machine || trip.machine.id !== machine.id) return false;
+                        if (['CANCELLED', 'COMPLETED'].includes(trip.status)) return false;
+                        const existingStart = new Date(trip.plannedDepartureAt);
+                        const existingEnd = new Date(trip.plannedArrivalAt);
+                        return existingStart < end && existingEnd > start;
+                      });
+                      return !overlapping;
+                    });
+
+                    if (!candidates.length) {
+                      setSubmitError(t('logistics.trips.validation.noMachineAvailable'));
+                      return;
+                    }
+                    field.onChange(candidates[0].id);
+                  }}
+                  sx={{ whiteSpace: 'nowrap' }}
+                >
+                  {t('logistics.trips.pickAvailable')}
+                </Button>
+              </Stack>
             )}
           />
           <Controller

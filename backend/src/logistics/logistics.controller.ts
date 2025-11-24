@@ -7,10 +7,12 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { LogisticsService } from './logistics.service';
+import type { Request } from 'express';
+import { LogisticsService, AuthUser } from './logistics.service';
 import { CreateMachineDto } from './dto/create-machine.dto';
 import { UpdateMachineDto } from './dto/update-machine.dto';
 import { CreateTripDto } from './dto/create-trip.dto';
@@ -95,8 +97,9 @@ export class LogisticsController {
   updateTrip(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateTripDto,
+    @Req() req: Request,
   ) {
-    return this.logisticsService.updateTrip(id, dto);
+    return this.logisticsService.updateTrip(id, dto, this.mapUser(req));
   }
 
   @Delete('trips/:id')
@@ -110,8 +113,13 @@ export class LogisticsController {
   assignBillet(
     @Param('tripId', new ParseUUIDPipe()) tripId: string,
     @Body() dto: AssignTripBilletDto,
+    @Req() req: Request,
   ) {
-    return this.logisticsService.assignBilletToTrip(tripId, dto);
+    return this.logisticsService.assignBilletToTrip(
+      tripId,
+      dto,
+      this.mapUser(req),
+    );
   }
 
   @Delete('trips/:tripId/billets/:billetId')
@@ -119,8 +127,13 @@ export class LogisticsController {
   removeBillet(
     @Param('tripId', new ParseUUIDPipe()) tripId: string,
     @Param('billetId', new ParseUUIDPipe()) billetId: string,
+    @Req() req: Request,
   ) {
-    return this.logisticsService.removeBilletFromTrip(tripId, billetId);
+    return this.logisticsService.removeBilletFromTrip(
+      tripId,
+      billetId,
+      this.mapUser(req),
+    );
   }
 
   @Post('loading-suggestion')
@@ -129,5 +142,13 @@ export class LogisticsController {
     @Body() dto: LoadingSuggestionRequestDto,
   ): Promise<LoadingSuggestionResponseDto> {
     return this.logisticsService.getLoadingSuggestion(dto);
+  }
+
+  private mapUser(req: Request): AuthUser | undefined {
+    const user = (req as Request & { user?: { userId?: string } }).user;
+    if (user?.userId) {
+      return { userId: user.userId };
+    }
+    return undefined;
   }
 }

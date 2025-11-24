@@ -85,6 +85,24 @@ export class OrdersController {
     return this.ordersService.attachTrips(id, dto);
   }
 
+  @Delete(':orderId/billets/:billetId')
+  @Roles(...ORDER_ROLES)
+  removeBillet(
+    @Param('orderId', new ParseUUIDPipe()) orderId: string,
+    @Param('billetId', new ParseUUIDPipe()) billetId: string,
+  ) {
+    return this.ordersService.removeBillet(orderId, billetId);
+  }
+
+  @Delete(':orderId/trips/:tripId')
+  @Roles(...ORDER_ROLES)
+  detachTrip(
+    @Param('orderId', new ParseUUIDPipe()) orderId: string,
+    @Param('tripId', new ParseUUIDPipe()) tripId: string,
+  ) {
+    return this.ordersService.detachTrip(orderId, tripId);
+  }
+
   @Get(':id/details')
   @Roles(...ORDER_ROLES)
   getDetails(@Param('id', new ParseUUIDPipe()) id: string) {

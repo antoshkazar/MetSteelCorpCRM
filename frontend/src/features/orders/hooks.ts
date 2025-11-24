@@ -5,6 +5,8 @@ import {
   createOrder,
   fetchOrderDetails,
   fetchOrders,
+  removeOrderBillet,
+  detachOrderTrip,
   updateOrder,
 } from './api';
 import type {
@@ -72,6 +74,32 @@ export const useAttachOrderTrips = () => {
   return useMutation({
     mutationFn: ({ id, tripIds }: { id: string; tripIds: string[] }) =>
       attachOrderTrips(id, tripIds),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: keys.orders });
+      queryClient.invalidateQueries({ queryKey: keys.orderDetails(variables.id) });
+      queryClient.invalidateQueries({ queryKey: ['logistics', 'trips'], exact: false });
+    },
+  });
+};
+
+export const useRemoveOrderBillet = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, billetId }: { id: string; billetId: string }) =>
+      removeOrderBillet(id, billetId),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: keys.orders });
+      queryClient.invalidateQueries({ queryKey: keys.orderDetails(variables.id) });
+      queryClient.invalidateQueries({ queryKey: ['billets'], exact: false });
+    },
+  });
+};
+
+export const useDetachOrderTrip = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, tripId }: { id: string; tripId: string }) =>
+      detachOrderTrip(id, tripId),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: keys.orders });
       queryClient.invalidateQueries({ queryKey: keys.orderDetails(variables.id) });

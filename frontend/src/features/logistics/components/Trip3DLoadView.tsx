@@ -11,6 +11,7 @@ export const Trip3DLoadView = ({ trip }: Props) => {
   const { t } = useLocale();
   const [rotX, setRotX] = useState(165);
   const [rotY, setRotY] = useState(-25);
+  const [zoom, setZoom] = useState(1);
   const dragRef = useRef<{
     startX: number;
     startY: number;
@@ -188,6 +189,15 @@ export const Trip3DLoadView = ({ trip }: Props) => {
           max={180}
           sx={{ width: 180 }}
         />
+        <Slider
+          size="small"
+          value={zoom}
+          onChange={(_, v) => setZoom(v as number)}
+          min={0.6}
+          max={1.6}
+          step={0.05}
+          sx={{ width: 160 }}
+        />
       </Stack>
 
       <Box
@@ -211,7 +221,7 @@ export const Trip3DLoadView = ({ trip }: Props) => {
             width: truckLength * scale,
             height: truckHeight * scale,
             transformStyle: 'preserve-3d',
-            transform: `rotateX(${rotX}deg) rotateY(${rotY}deg) translateZ(120px)`,
+            transform: `scale(${zoom}) rotateX(${rotX}deg) rotateY(${rotY}deg) translateZ(120px)`,
           }}
         >
           <Box

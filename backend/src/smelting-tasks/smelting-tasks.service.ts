@@ -17,6 +17,7 @@ import { CreateSmeltingTaskDto } from './dto/create-smelting-task.dto';
 import { UpdateSmeltingTaskDto } from './dto/update-smelting-task.dto';
 import { CompleteSmeltingTaskDto } from './dto/generate-billets.dto';
 import { FilterSmeltingTasksDto } from './dto/filter-smelting-tasks.dto';
+import { SuggestSmeltingSlotDto } from './dto/suggest-smelting-slot.dto';
 import { BilletsService } from '../billets/billets.service';
 
 export interface AuthenticatedUser {
@@ -106,14 +107,18 @@ export class SmeltingTasksService {
       dto.plannedEndAt,
     );
 
+    const slot = await this.ensureScheduleSlot(furnace.id, start, end, {
+      autoSchedule: dto.autoSchedule,
+    });
+
     const entity = this.tasksRepo.create({
       furnace,
       alloyType: alloy,
       responsibleUser,
       plannedVolumeM3: dto.plannedVolumeM3,
       plannedMassKg: dto.plannedMassKg,
-      plannedStartAt: start,
-      plannedEndAt: end,
+      plannedStartAt: slot.start,
+      plannedEndAt: slot.end,
       status: dto.status ?? SmeltingTaskStatus.PLANNED,
       notes: dto.notes,
     });
@@ -141,17 +146,29 @@ export class SmeltingTasksService {
     if (dto.plannedMassKg !== undefined) {
       task.plannedMassKg = dto.plannedMassKg;
     }
+    let targetStart = task.plannedStartAt;
+    let targetEnd = task.plannedEndAt;
     if (dto.plannedStartAt || dto.plannedEndAt) {
-      const start = dto.plannedStartAt
+      targetStart = dto.plannedStartAt
         ? new Date(dto.plannedStartAt)
         : task.plannedStartAt;
-      const end = dto.plannedEndAt
+      targetEnd = dto.plannedEndAt
         ? new Date(dto.plannedEndAt)
         : task.plannedEndAt;
-      this.validateInterval(start, end);
-      task.plannedStartAt = start;
-      task.plannedEndAt = end;
+      this.validateInterval(targetStart, targetEnd);
     }
+
+    const slot = await this.ensureScheduleSlot(
+      task.furnace.id,
+      targetStart,
+      targetEnd,
+      {
+        ignoreTaskId: task.id,
+        autoSchedule: dto.autoSchedule,
+      },
+    );
+    task.plannedStartAt = slot.start;
+    task.plannedEndAt = slot.end;
     if (dto.status) task.status = dto.status;
     if (dto.notes !== undefined) task.notes = dto.notes;
 
@@ -243,8 +260,38 @@ export class SmeltingTasksService {
         from,
         to,
       })
+      .andWhere('task.status != :cancelled', {
+        cancelled: SmeltingTaskStatus.CANCELLED,
+      })
       .orderBy('task.plannedStartAt', 'ASC')
       .getMany();
+  }
+
+  async suggestSlot(dto: SuggestSmeltingSlotDto) {
+    const furnace = await this.loadFurnace(dto.furnaceId);
+    const preferredStart = new Date(dto.preferredStartAt);
+    if (Number.isNaN(preferredStart.getTime())) {
+      throw new BadRequestException('preferredStartAt must be a valid ISO date');
+    }
+    const durationMs = dto.durationMinutes * 60 * 1000;
+    if (durationMs <= 0) {
+      throw new BadRequestException('durationMinutes must be greater than zero');
+    }
+    const preferredEnd = new Date(preferredStart.getTime() + durationMs);
+    const slot = await this.ensureScheduleSlot(
+      furnace.id,
+      preferredStart,
+      preferredEnd,
+      {
+        autoSchedule: true,
+        ignoreTaskId: dto.ignoreTaskId,
+      },
+    );
+    return {
+      furnaceId: furnace.id,
+      suggestedStartAt: slot.start.toISOString(),
+      suggestedEndAt: slot.end.toISOString(),
+    };
   }
 
   private async loadFurnace(id: string): Promise<FurnaceEntity> {
@@ -276,6 +323,81 @@ export class SmeltingTasksService {
     const end = new Date(endIso);
     this.validateInterval(start, end);
     return { start, end };
+  }
+
+  private async ensureScheduleSlot(
+    furnaceId: string,
+    start: Date,
+    end: Date,
+    options?: { ignoreTaskId?: string; autoSchedule?: boolean },
+  ) {
+    const durationMs = end.getTime() - start.getTime();
+    if (durationMs <= 0) {
+      throw new BadRequestException('Planned end must be after start');
+    }
+    let currentStart = start;
+    let currentEnd = end;
+    let iterations = 0;
+    const maxIterations = 50;
+    while (iterations < maxIterations) {
+      const overlaps = await this.findOverlaps(
+        furnaceId,
+        currentStart,
+        currentEnd,
+        options?.ignoreTaskId,
+      );
+      if (overlaps.length === 0) {
+        return { start: currentStart, end: currentEnd };
+      }
+      if (!options?.autoSchedule) {
+        const furnaceConflicts = overlaps
+          .map(
+            (conflict) =>
+              `${conflict.furnace.name} · ${conflict.plannedStartAt.toISOString()} — ${conflict.plannedEndAt.toISOString()}`,
+          )
+          .join('; ');
+        throw new BadRequestException(
+          `Smelting task overlaps with an existing schedule: ${furnaceConflicts}`,
+        );
+      }
+      const latestEnd = overlaps.reduce<Date>(
+        (latest, conflict) =>
+          conflict.plannedEndAt > latest ? conflict.plannedEndAt : latest,
+        overlaps[0].plannedEndAt,
+      );
+      currentStart = new Date(latestEnd.getTime());
+      currentEnd = new Date(currentStart.getTime() + durationMs);
+      iterations += 1;
+    }
+    throw new BadRequestException(
+      'Unable to find a free slot for the requested duration',
+    );
+  }
+
+  private async findOverlaps(
+    furnaceId: string,
+    start: Date,
+    end: Date,
+    ignoreTaskId?: string,
+  ) {
+    const query = this.tasksRepo
+      .createQueryBuilder('task')
+      .leftJoinAndSelect('task.furnace', 'furnace')
+      .where('task.furnace_id = :furnaceId', { furnaceId })
+      .andWhere('(task.plannedStartAt < :end AND task.plannedEndAt > :start)', {
+        start,
+        end,
+      })
+      .andWhere('task.status != :cancelled', {
+        cancelled: SmeltingTaskStatus.CANCELLED,
+      })
+      .orderBy('task.plannedStartAt', 'ASC');
+
+    if (ignoreTaskId) {
+      query.andWhere('task.id != :ignoreTaskId', { ignoreTaskId });
+    }
+
+    return query.getMany();
   }
 
   private validateInterval(start: Date, end: Date) {

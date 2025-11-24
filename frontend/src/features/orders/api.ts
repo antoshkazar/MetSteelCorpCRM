@@ -39,3 +39,13 @@ export const attachOrderTrips = async (id: string, tripIds: string[]) => {
   const { data } = await apiClient.post(`/orders/${id}/trips`, { tripIds });
   return data;
 };
+
+export const removeOrderBillet = async (id: string, billetId: string) => {
+  const { data } = await apiClient.delete(`/orders/${id}/billets/${billetId}`);
+  return data;
+};
+
+export const detachOrderTrip = async (id: string, tripId: string) => {
+  const { data } = await apiClient.delete(`/orders/${id}/trips/${tripId}`);
+  return data;
+};

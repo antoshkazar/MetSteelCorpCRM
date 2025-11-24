@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { fetchBillets, updateBilletStatus } from './api';
+import { fetchBillets, updateBilletStatus, deleteBillet } from './api';
 import type { BilletFilters, BilletStatus } from './types';
 
 const keys = {
@@ -19,7 +19,17 @@ export const useUpdateBilletStatus = () => {
     mutationFn: ({ id, status }: { id: string; status: BilletStatus }) =>
       updateBilletStatus(id, status),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['billets'] });
+      queryClient.invalidateQueries({ queryKey: ['billets'], exact: false });
+    },
+  });
+};
+
+export const useDeleteBillet = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteBillet(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['billets'], exact: false });
     },
   });
 };

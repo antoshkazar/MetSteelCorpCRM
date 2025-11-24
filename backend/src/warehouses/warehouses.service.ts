@@ -11,7 +11,10 @@ import {
   WarehouseCellEntity,
   WarehouseCellStatus,
 } from './entities/warehouse-cell.entity';
-import { PlacementHistoryEntity } from './entities/placement-history.entity';
+import {
+  PlacementHistoryAction,
+  PlacementHistoryEntity,
+} from './entities/placement-history.entity';
 import { CreateWarehouseDto } from './dto/create-warehouse.dto';
 import { UpdateWarehouseDto } from './dto/update-warehouse.dto';
 import { CreateWarehouseZoneDto } from './dto/create-warehouse-zone.dto';
@@ -30,7 +33,11 @@ import {
 } from './interfaces/billet-placement-suggestion.interface';
 import { CellUtilizationSummary } from './interfaces/cell-utilization.interface';
 import { ApplyPlacementDto } from './dto/apply-placement.dto';
-import { ApplyPlacementResponseDto, SkippedPlacementDto } from './dto/apply-placement-response.dto';
+import {
+  ApplyPlacementResponseDto,
+  SkippedPlacementDto,
+} from './dto/apply-placement-response.dto';
+import { TripEntity } from '../logistics/entities/trip.entity';
 
 export interface AuthUser {
   userId: string;
@@ -332,6 +339,7 @@ export class WarehousesService {
       toPositionX: savedBillet.positionXmm ?? null,
       toPositionY: savedBillet.positionYmm ?? null,
       toPositionZ: savedBillet.positionZmm ?? null,
+      action: PlacementHistoryAction.MOVE_CELL,
     });
 
     return savedBillet;
@@ -370,6 +378,7 @@ export class WarehousesService {
       toPositionX: null,
       toPositionY: null,
       toPositionZ: null,
+      action: PlacementHistoryAction.MOVE_ZONE,
     });
 
     return savedBillet;
@@ -380,7 +389,7 @@ export class WarehousesService {
   ): Promise<PlacementHistoryEntity[]> {
     return this.historyRepo.find({
       where: { billet: { id: billetId } as BilletEntity },
-      relations: ['fromZone', 'toZone', 'fromCell', 'toCell', 'user'],
+      relations: ['fromZone', 'toZone', 'fromCell', 'toCell', 'user', 'trip'],
       order: { timestamp: 'DESC' },
     });
   }
@@ -809,6 +818,8 @@ export class WarehousesService {
       toPositionX?: number | null;
       toPositionY?: number | null;
       toPositionZ?: number | null;
+      action: PlacementHistoryAction;
+      trip?: TripEntity | null;
     },
   ) {
     const user = params.userId ? await this.loadUser(params.userId) : null;
@@ -820,6 +831,8 @@ export class WarehousesService {
       toCell: params.toCell ?? null,
       user,
       comment: params.comment,
+      action: params.action,
+      trip: params.trip ?? null,
       toPositionXmm: params.toPositionX ?? null,
       toPositionYmm: params.toPositionY ?? null,
       toPositionZmm: params.toPositionZ ?? null,

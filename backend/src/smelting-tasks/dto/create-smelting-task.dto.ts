@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsNumber,
@@ -52,4 +53,13 @@ export class CreateSmeltingTaskDto {
   @IsString()
   @MaxLength(512)
   notes?: string;
+
+  @ApiProperty({
+    required: false,
+    description:
+      'When true, the scheduler will automatically move the slot to the next available window if overlaps are detected.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  autoSchedule?: boolean;
 }

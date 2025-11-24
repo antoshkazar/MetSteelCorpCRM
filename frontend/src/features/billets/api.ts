@@ -20,3 +20,7 @@ export const updateBilletStatus = async (
   return data;
 };
 
+export const deleteBillet = async (id: string): Promise<void> => {
+  await apiClient.delete(`/billets/${id}`);
+};
+

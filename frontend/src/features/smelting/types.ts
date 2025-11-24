@@ -45,6 +45,9 @@ export interface SmeltingTask {
   plannedMassKg: number;
   plannedStartAt: string;
   plannedEndAt: string;
+  actualStartAt?: string | null;
+  actualEndAt?: string | null;
+  notes?: string | null;
   status: SmeltingTaskStatus;
 }
 
@@ -76,6 +79,20 @@ export interface CreateSmeltingTaskPayload {
   plannedEndAt: string;
   status?: SmeltingTaskStatus;
   notes?: string;
+  autoSchedule?: boolean;
+}
+
+export interface SuggestSmeltingSlotPayload {
+  furnaceId: string;
+  preferredStartAt: string;
+  durationMinutes: number;
+  ignoreTaskId?: string;
+}
+
+export interface SuggestSmeltingSlotResponse {
+  furnaceId: string;
+  suggestedStartAt: string;
+  suggestedEndAt: string;
 }
 
 export interface BilletInput {

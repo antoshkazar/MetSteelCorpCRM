@@ -61,6 +61,18 @@ export const TripsTable = ({
     }
   };
 
+  const machineStatusChipColor = (status?: string) => {
+    switch (status) {
+      case 'IN_TRIP':
+        return 'warning';
+      case 'MAINTENANCE':
+        return 'default';
+      case 'AVAILABLE':
+      default:
+        return 'success';
+    }
+  };
+
   const handleStatusChange = (tripId: string, status: string) => {
     updateTripMutation.mutate({ id: tripId, payload: { status: status as any } });
   };
@@ -117,6 +129,16 @@ export const TripsTable = ({
                   <Typography variant="body2" color="text.secondary">
                     {trip.machine?.machineType}
                   </Typography>
+                  <Chip
+                    size="small"
+                    sx={{ mt: 0.5 }}
+                    color={machineStatusChipColor(trip.machine?.status)}
+                    label={
+                      trip.machine?.status
+                        ? t(`logistics.machines.status.${trip.machine.status}`)
+                        : t('logistics.machines.status.AVAILABLE')
+                    }
+                  />
                   </TableCell>
                   <TableCell>
                     <Typography>{trip.origin}</Typography>

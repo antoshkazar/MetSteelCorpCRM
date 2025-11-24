@@ -20,6 +20,7 @@ import {
 import { CreateSmeltingTaskDto } from './dto/create-smelting-task.dto';
 import { UpdateSmeltingTaskDto } from './dto/update-smelting-task.dto';
 import { CompleteSmeltingTaskDto } from './dto/generate-billets.dto';
+import { SuggestSmeltingSlotDto } from './dto/suggest-smelting-slot.dto';
 import { FilterSmeltingTasksDto } from './dto/filter-smelting-tasks.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -36,6 +37,17 @@ export class SmeltingTasksController {
   @Get()
   list(@Query() filters: FilterSmeltingTasksDto) {
     return this.smeltingTasksService.listTasks(filters);
+  }
+
+  @Post('schedule/suggest')
+  @Roles(
+    UserRole.OWNER,
+    UserRole.SHIFT_MANAGER,
+    UserRole.LOGISTICIAN,
+    UserRole.ADMIN,
+  )
+  suggestSlot(@Body() dto: SuggestSmeltingSlotDto) {
+    return this.smeltingTasksService.suggestSlot(dto);
   }
 
   @Get('conflicts')

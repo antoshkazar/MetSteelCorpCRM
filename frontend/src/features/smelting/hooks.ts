@@ -10,6 +10,7 @@ import {
   fetchFurnaceTypes,
   fetchSmeltingTasks,
   fetchUsers,
+  suggestSmeltingSlot,
   startSmeltingTask,
   updateFurnace,
   updateSmeltingTask,
@@ -21,6 +22,8 @@ import type {
   Furnace,
   SmeltingFilters,
   SmeltingTask,
+  SuggestSmeltingSlotPayload,
+  SuggestSmeltingSlotResponse,
 } from './types';
 
 const keys = {
@@ -166,6 +169,11 @@ export const useCancelSmeltingTask = () => {
   });
 };
 
+export const useSuggestSmeltingSlot = () =>
+  useMutation<SuggestSmeltingSlotResponse, Error, SuggestSmeltingSlotPayload>({
+    mutationFn: (payload) => suggestSmeltingSlot(payload),
+  });
+
 export const buildFurnaceFormDefaults = (furnace?: Furnace) => ({
   name: furnace?.name ?? '',
   furnaceTypeId: furnace?.furnaceType?.id ?? furnace?.furnaceTypeId ?? '',
@@ -204,5 +212,6 @@ export const buildTaskDefaults = (task?: SmeltingTask) => ({
   plannedEndDate: toLocalDate(task?.plannedEndAt),
   plannedEndTime: toLocalTime(task?.plannedEndAt),
   status: task?.status ?? undefined,
+  autoSchedule: false,
 });
 

@@ -1,14 +1,32 @@
-import { Paper, Stack, Typography, Chip, Button } from '@mui/material';
+import {
+  Paper,
+  Stack,
+  Typography,
+  Chip,
+  Button,
+  IconButton,
+  Divider,
+  MenuItem,
+  TextField,
+} from '@mui/material';
 import { useState, useMemo } from 'react';
 import { SectionPage } from '../components/layout/SectionPage';
 import { useLocale } from '../i18n';
-import { useOrders, useOrderDetails } from '../features/orders/hooks';
+import {
+  useOrders,
+  useOrderDetails,
+  useUpdateOrder,
+  useRemoveOrderBillet,
+  useDetachOrderTrip,
+} from '../features/orders/hooks';
 import { OrdersTable } from '../features/orders/components/OrdersTable';
 import { OrderFormDialog } from '../features/orders/components/OrderFormDialog';
 import { AssignOrderBilletsDialog } from '../features/orders/components/AssignOrderBilletsDialog';
 import { AttachOrderTripsDialog } from '../features/orders/components/AttachOrderTripsDialog';
 import { useBillets } from '../features/billets/hooks';
 import { useTrips } from '../features/logistics/hooks';
+import CloseIcon from '@mui/icons-material/Close';
+import type { OrderStatus, PaymentStatus } from '../features/orders/types';
 
 const OrdersPage = () => {
   const { t } = useLocale();
@@ -20,6 +38,9 @@ const OrdersPage = () => {
   const [formOrderId, setFormOrderId] = useState<string | undefined>();
   const [assignOpen, setAssignOpen] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
+  const updateOrder = useUpdateOrder();
+  const removeBillet = useRemoveOrderBillet();
+  const detachTrip = useDetachOrderTrip();
 
   const selectedOrder = useMemo(
     () => orders?.find((o) => o.id === selectedOrderId),
@@ -91,6 +112,48 @@ const OrdersPage = () => {
                 {t('orders.attach.action')}
               </Button>
             </Stack>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} mt={2}>
+              <TextField
+                select
+                size="small"
+                label={t('orders.fields.status')}
+                value={selectedOrder.status}
+                onChange={(e) =>
+                  updateOrder.mutate({
+                    id: selectedOrder.id,
+                    payload: { status: e.target.value as OrderStatus },
+                  })
+                }
+                sx={{ minWidth: 200 }}
+              >
+                {(['NEW', 'PLANNED', 'IN_PROGRESS', 'SHIPPED', 'CANCELLED'] as OrderStatus[]).map(
+                  (status) => (
+                    <MenuItem key={status} value={status}>
+                      {t(`orders.status.${status}`)}
+                    </MenuItem>
+                  ),
+                )}
+              </TextField>
+              <TextField
+                select
+                size="small"
+                label={t('orders.fields.paymentStatus')}
+                value={selectedOrder.paymentStatus ?? 'UNPAID'}
+                onChange={(e) =>
+                  updateOrder.mutate({
+                    id: selectedOrder.id,
+                    payload: { paymentStatus: e.target.value as PaymentStatus },
+                  })
+                }
+                sx={{ minWidth: 200 }}
+              >
+                {(['UNPAID', 'PARTIALLY_PAID', 'PAID'] as PaymentStatus[]).map((status) => (
+                  <MenuItem key={status} value={status}>
+                    {t(`orders.payment.${status}`)}
+                  </MenuItem>
+                ))}
+              </TextField>
+            </Stack>
             {fulfillment && (
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} mt={2}>
                 <Chip label={`${t('orders.fulfillment.total')}: ${fulfillment.totalBillets}`} />
@@ -98,6 +161,73 @@ const OrdersPage = () => {
                 <Chip label={`${t('orders.fulfillment.pending')}: ${fulfillment.pendingBillets}`} />
               </Stack>
             )}
+            <Divider sx={{ my: 3 }} />
+            <Typography variant="subtitle1" gutterBottom>
+              {t('orders.details.billets')}
+            </Typography>
+            <Stack spacing={1}>
+              {(details.billets ?? []).map((billet) => (
+                <Stack
+                  key={billet.id}
+                  direction="row"
+                  alignItems="center"
+                  spacing={1}
+                  sx={{ border: '1px solid', borderColor: 'divider', p: 1, borderRadius: 1 }}
+                >
+                  <Typography sx={{ flex: 1 }}>
+                    {billet.barcode ?? billet.id.slice(0, 8)}
+                  </Typography>
+                  <Chip size="small" label={t(`billets.status.${billet.status}`)} />
+                  <Typography variant="body2" color="text.secondary">
+                    {billet.massKg?.toLocaleString()} kg
+                  </Typography>
+                  <IconButton
+                    size="small"
+                    onClick={() =>
+                      removeBillet.mutate({ id: selectedOrder.id, billetId: billet.id })
+                    }
+                  >
+                    <CloseIcon fontSize="small" />
+                  </IconButton>
+                </Stack>
+              ))}
+              {details.billets?.length === 0 && (
+                <Typography color="text.secondary">
+                  {t('orders.details.noBillets')}
+                </Typography>
+              )}
+            </Stack>
+            <Divider sx={{ my: 3 }} />
+            <Typography variant="subtitle1" gutterBottom>
+              {t('orders.details.trips')}
+            </Typography>
+            <Stack spacing={1}>
+              {(details.trips ?? []).map((trip) => (
+                <Stack
+                  key={trip.id}
+                  direction="row"
+                  alignItems="center"
+                  spacing={1}
+                  sx={{ border: '1px solid', borderColor: 'divider', p: 1, borderRadius: 1 }}
+                >
+                  <Typography sx={{ flex: 1 }}>
+                    {trip.origin} → {trip.destination}
+                  </Typography>
+                  <Chip size="small" label={t(`logistics.trips.status.${trip.status}`)} />
+                  <IconButton
+                    size="small"
+                    onClick={() =>
+                      detachTrip.mutate({ id: selectedOrder.id, tripId: trip.id })
+                    }
+                  >
+                    <CloseIcon fontSize="small" />
+                  </IconButton>
+                </Stack>
+              ))}
+              {details.trips?.length === 0 && (
+                <Typography color="text.secondary">{t('orders.details.noTrips')}</Typography>
+              )}
+            </Stack>
           </Paper>
         )}
       </Stack>

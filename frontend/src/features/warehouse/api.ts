@@ -1,4 +1,5 @@
 import { apiClient } from '../../lib/apiClient';
+import type { TripStatus } from '../logistics/types';
 import type {
   CreateWarehouseCellPayload,
   CreateWarehousePayload,
@@ -93,6 +94,27 @@ export const updateWarehouseCell = async (
   return data;
 };
 
+export type PlacementHistoryAction =
+  | 'MOVE_CELL'
+  | 'MOVE_ZONE'
+  | 'TRIP_ASSIGNED'
+  | 'TRIP_REMOVED'
+  | 'TRIP_STATUS_IN_PROGRESS'
+  | 'TRIP_STATUS_COMPLETED'
+  | 'TRIP_STATUS_CANCELLED';
+
+export interface PlacementHistoryTrip {
+  id: string;
+  status: TripStatus;
+  origin: string;
+  destination: string;
+  machine?: {
+    id: string;
+    registrationNumber: string;
+    machineType: string;
+  } | null;
+}
+
 export interface PlacementHistoryEntry {
   id: string;
   timestamp: string;
@@ -105,6 +127,8 @@ export interface PlacementHistoryEntry {
   toPositionXmm?: number | null;
   toPositionYmm?: number | null;
   toPositionZmm?: number | null;
+  action: PlacementHistoryAction;
+  trip?: PlacementHistoryTrip | null;
 }
 
 export const fetchBilletPlacementHistory = async (

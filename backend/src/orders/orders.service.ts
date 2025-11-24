@@ -148,6 +148,50 @@ export class OrdersService {
     return this.getOrderDetails(id);
   }
 
+  async removeBillet(
+    orderId: string,
+    billetId: string,
+  ): Promise<OrderDetailsResponseDto> {
+    const order = await this.getOrder(orderId);
+    const billet = await this.billetRepo.findOne({
+      where: { id: billetId },
+      relations: { clientOrder: true },
+    });
+    if (!billet) {
+      throw new NotFoundException(`Billet ${billetId} not found`);
+    }
+    if (!billet.clientOrder || billet.clientOrder.id !== order.id) {
+      throw new BadRequestException('Billet not linked to this order');
+    }
+    billet.clientOrder = null;
+    // If billet was loading for this order and not shipped yet, drop to warehouse status
+    if (billet.status === BilletStatus.LOADING) {
+      billet.status = BilletStatus.ON_WAREHOUSE;
+    }
+    await this.billetRepo.save(billet);
+    return this.getOrderDetails(orderId);
+  }
+
+  async detachTrip(
+    orderId: string,
+    tripId: string,
+  ): Promise<OrderDetailsResponseDto> {
+    const order = await this.orderRepo.findOne({
+      where: { id: orderId },
+      relations: { trips: true },
+    });
+    if (!order) {
+      throw new NotFoundException(`Order ${orderId} not found`);
+    }
+    const trips = (order.trips ?? []).filter((trip) => trip.id !== tripId);
+    if (trips.length === (order.trips ?? []).length) {
+      throw new BadRequestException('Trip not attached to this order');
+    }
+    order.trips = trips;
+    await this.orderRepo.save(order);
+    return this.getOrderDetails(orderId);
+  }
+
   async getOrderDetails(id: string): Promise<OrderDetailsResponseDto> {
     const order = await this.orderRepo.findOne({
       where: { id },

@@ -5,7 +5,15 @@ import {
   Chip,
   Box,
   useTheme,
+  IconButton,
+  Popover,
 } from '@mui/material';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
+import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
+import { DateCalendar } from '@mui/x-date-pickers/DateCalendar';
+import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
+import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
 import {
   ResponsiveContainer,
   ComposedChart,
@@ -16,8 +24,16 @@ import {
   CartesianGrid,
   Cell,
 } from 'recharts';
-import { differenceInMinutes, format, min } from 'date-fns';
-import { useMemo } from 'react';
+import { 
+  differenceInMinutes, 
+  format, 
+  startOfWeek, 
+  endOfWeek, 
+  addWeeks, 
+  subWeeks,
+  isWithinInterval,
+} from 'date-fns';
+import { useMemo, useState } from 'react';
 import type { SmeltingTask, SmeltingTaskStatus } from '../types';
 import { useLocale } from '../../../i18n';
 
@@ -28,13 +44,14 @@ interface Props {
 interface ChartItem {
   id: string;
   label: string;
-  startLabel: string;
+  plannedLabel: string;
   startOffset: number;
   duration: number;
   color: string;
   status: SmeltingTaskStatus;
   furnaceName?: string;
   conflict?: boolean;
+  responsibleUser?: string;
 }
 
 const statusColors: Record<SmeltingTaskStatus, string> = {
@@ -48,14 +65,76 @@ export const TaskSchedule = ({ tasks }: Props) => {
   const { t } = useLocale();
   const theme = useTheme();
 
+  // Определяем начальную неделю - неделя с первой задачей или текущая неделя
+  const initialWeekStart = useMemo(() => {
+    if (!tasks?.length) return startOfWeek(new Date(), { weekStartsOn: 1 });
+    const firstTask = tasks
+      .map((task) => {
+        const date = new Date(task.plannedStartAt);
+        return Number.isNaN(date.getTime()) ? null : date;
+      })
+      .filter((date): date is Date => !!date)
+      .sort((a, b) => a.getTime() - b.getTime())[0];
+    return firstTask ? startOfWeek(firstTask, { weekStartsOn: 1 }) : startOfWeek(new Date(), { weekStartsOn: 1 });
+  }, [tasks]);
+
+  const [currentWeekStart, setCurrentWeekStart] = useState(initialWeekStart);
+  const [calendarAnchor, setCalendarAnchor] = useState<HTMLButtonElement | null>(null);
+
+  // Вычисляем границы текущей недели
+  const weekStart = useMemo(() => startOfWeek(currentWeekStart, { weekStartsOn: 1 }), [currentWeekStart]);
+  const weekEnd = useMemo(() => endOfWeek(currentWeekStart, { weekStartsOn: 1 }), [currentWeekStart]);
+
+  // Фильтруем задачи, которые пересекаются с текущей неделей
+  const weekTasks = useMemo(() => {
+    if (!tasks?.length) return [];
+    return tasks.filter((task) => {
+      const taskStart = new Date(task.plannedStartAt);
+      const taskEnd = new Date(task.plannedEndAt);
+      // Задача попадает в неделю, если она начинается или заканчивается в этой неделе, или полностью в ней
+      return (
+        isWithinInterval(taskStart, { start: weekStart, end: weekEnd }) ||
+        isWithinInterval(taskEnd, { start: weekStart, end: weekEnd }) ||
+        (taskStart <= weekStart && taskEnd >= weekEnd)
+      );
+    });
+  }, [tasks, weekStart, weekEnd]);
+
+  const handlePreviousWeek = () => {
+    setCurrentWeekStart((prev) => subWeeks(prev, 1));
+  };
+
+  const handleNextWeek = () => {
+    setCurrentWeekStart((prev) => addWeeks(prev, 1));
+  };
+
+  const handleOpenCalendar = (event: React.MouseEvent<HTMLButtonElement>) => {
+    setCalendarAnchor(event.currentTarget);
+  };
+
+  const handleCloseCalendar = () => {
+    setCalendarAnchor(null);
+  };
+
+  const handleDateSelect = (date: Date | null) => {
+    if (!date) return;
+    const weekStart = startOfWeek(date, { weekStartsOn: 1 });
+    setCurrentWeekStart(weekStart);
+    handleCloseCalendar();
+  };
+
   const { chartData, minDate } = useMemo(() => {
-    if (!tasks?.length) return { chartData: [] as ChartItem[], minDate: new Date() };
-    const startTimes = tasks.map((task) => new Date(task.plannedStartAt));
-    const minDateValue = min(startTimes);
+    if (!weekTasks.length) {
+      return { 
+        chartData: [] as ChartItem[], 
+        minDate: weekStart,
+      };
+    }
+    const minDateValue = weekStart;
 
     const conflicts = new Set<string>();
     const byFurnace = new Map<string, SmeltingTask[]>();
-    tasks.forEach((task) => {
+    weekTasks.forEach((task) => {
       const key = task.furnaceId ?? task.furnace?.id ?? 'unknown';
       const list = byFurnace.get(key) ?? [];
       list.push(task);
@@ -77,32 +156,50 @@ export const TaskSchedule = ({ tasks }: Props) => {
       }
     });
 
-    const chartDataResult = tasks
+    const chartDataResult = weekTasks
       .map((task) => {
-        const start = new Date(task.plannedStartAt);
-        const end = new Date(task.plannedEndAt);
+        const plannedStart = new Date(task.plannedStartAt);
+        const plannedEnd = new Date(task.plannedEndAt);
+        const actualStart = task.actualStartAt
+          ? new Date(task.actualStartAt)
+          : null;
+        const actualEnd = task.actualEndAt
+          ? new Date(task.actualEndAt)
+          : null;
+        const displayStart = actualStart ?? plannedStart;
+        const displayEnd = actualEnd ?? plannedEnd;
+
+        const plannedLabel = t('smelting.schedule.plannedRange', {
+          start: format(plannedStart, 'dd MMM HH:mm'),
+          end: format(plannedEnd, 'HH:mm'),
+        });
+
         return {
           id: task.id,
-          label: `${task.furnace?.name ?? ''} · ${
-            task.alloyType?.name ?? ''
-          }`,
-          startLabel: `${format(start, 'dd MMM HH:mm')} → ${format(end, 'HH:mm')}`,
-          startOffset: differenceInMinutes(start, minDateValue),
-          duration: Math.max(differenceInMinutes(end, start), 1),
+          label: `${task.furnace?.name ?? ''} · ${task.alloyType?.name ?? ''}`,
+          plannedLabel,
+          startOffset: differenceInMinutes(displayStart, minDateValue),
+          duration: Math.max(differenceInMinutes(displayEnd, displayStart), 1),
           color: statusColors[task.status],
           status: task.status,
           furnaceName: task.furnace?.name,
           conflict: conflicts.has(task.id),
+          responsibleUser: task.responsibleUser?.fullName,
         };
       })
       .sort((a, b) => a.startOffset - b.startOffset);
-    return { chartData: chartDataResult, minDate: minDateValue };
-  }, [tasks]);
+    
+    return { 
+      chartData: chartDataResult, 
+      minDate: minDateValue,
+    };
+  }, [weekTasks, weekStart, t]);
 
   const maxMinutes = useMemo(() => {
-    if (!chartData.length) return 60;
-    return Math.max(...chartData.map((item) => item.startOffset + item.duration));
-  }, [chartData]);
+    if (!chartData.length) return 7 * 24 * 60; // 7 дней в минутах
+    // Максимум - конец недели
+    return differenceInMinutes(weekEnd, weekStart);
+  }, [chartData, weekStart, weekEnd]);
 
   return (
     <Paper sx={{ p: 3 }}>
@@ -119,7 +216,21 @@ export const TaskSchedule = ({ tasks }: Props) => {
             {t('smelting.schedule.subtitle')}
           </Typography>
         </Box>
-        <Stack direction="row" gap={1} flexWrap="wrap">
+        <Stack direction="row" gap={1} flexWrap="wrap" alignItems="center">
+          <Stack direction="row" alignItems="center" gap={1} sx={{ mr: 1 }}>
+            <IconButton onClick={handlePreviousWeek} size="small">
+              <ArrowBackIcon />
+            </IconButton>
+            <Typography variant="body2" sx={{ minWidth: 200, textAlign: 'center' }}>
+              {format(weekStart, 'dd MMM yyyy')} - {format(weekEnd, 'dd MMM yyyy')}
+            </Typography>
+            <IconButton onClick={handleNextWeek} size="small">
+              <ArrowForwardIcon />
+            </IconButton>
+            <IconButton onClick={handleOpenCalendar} size="small" color="primary">
+              <CalendarMonthIcon />
+            </IconButton>
+          </Stack>
           {Object.entries(statusColors).map(([status, color]) => (
             <Chip
               key={status}
@@ -130,6 +241,29 @@ export const TaskSchedule = ({ tasks }: Props) => {
           ))}
         </Stack>
       </Stack>
+      <Popover
+        open={Boolean(calendarAnchor)}
+        anchorEl={calendarAnchor}
+        onClose={handleCloseCalendar}
+        anchorOrigin={{
+          vertical: 'bottom',
+          horizontal: 'left',
+        }}
+        transformOrigin={{
+          vertical: 'top',
+          horizontal: 'left',
+        }}
+      >
+        <LocalizationProvider dateAdapter={AdapterDateFns}>
+          <DateCalendar
+            value={currentWeekStart}
+            onChange={handleDateSelect}
+            views={['day']}
+            openTo="day"
+            showDaysOutsideCurrentMonth
+          />
+        </LocalizationProvider>
+      </Popover>
       <Box height={360}>
         {chartData.length === 0 ? (
           <Stack alignItems="center" justifyContent="center" height="100%">
@@ -161,15 +295,15 @@ export const TaskSchedule = ({ tasks }: Props) => {
                 tick={{ fontSize: 12 }}
               />
               <Tooltip
-                formatter={(value, _name, props) => {
-                  if (props.dataKey === 'duration') {
-                    return [
-                      `${props.payload.startLabel}`,
-                      t(`smelting.tasks.status.${props.payload.status}`),
-                    ];
-                  }
-                  return value as string;
+                formatter={(_value, _name, props) => {
+                  const payload = (props?.payload ?? {}) as Partial<ChartItem>;
+                  const planned = payload.plannedLabel ?? '';
+                  const responsible = payload.responsibleUser
+                    ? `\n${t('smelting.tasks.fields.responsible')}: ${payload.responsibleUser}`
+                    : '';
+                  return `${planned}${responsible}`;
                 }}
+                labelFormatter={() => ''}
               />
               <Bar
                 dataKey="startOffset"

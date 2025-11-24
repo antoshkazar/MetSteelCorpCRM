@@ -11,13 +11,12 @@ import {
   TableCell,
   TableHead,
   TableRow,
-  TextField,
   Checkbox,
   Typography,
   Chip,
 } from '@mui/material';
-import { useEffect, useState } from 'react';
-import { useAssignTripBillet, useRemoveTripBillet } from '../hooks';
+import { useEffect, useState, useMemo } from 'react';
+import { useAssignTripBillet, useRemoveTripBillet, useTrips } from '../hooks';
 import type { Trip } from '../types';
 import type { Billet } from '../../billets/types';
 import { useLocale } from '../../../i18n';
@@ -38,12 +37,23 @@ export const AssignTripBilletsDialog = ({
   const { t } = useLocale();
   const assignMutation = useAssignTripBillet();
   const removeMutation = useRemoveTripBillet();
-  const alreadyAssigned = new Set(
-    (trip?.tripBillets ?? []).map((tb) => tb.billet?.id ?? ''),
+  const { data: trips } = useTrips();
+  
+  // Используем актуальные данные из query для обновления после удаления
+  const currentTrip = useMemo(() => {
+    if (!trip) return null;
+    return trips?.find((t) => t.id === trip.id) ?? trip;
+  }, [trip, trips]);
+  
+  const alreadyAssigned = useMemo(
+    () =>
+      new Set(
+        (currentTrip?.tripBillets ?? []).map((tb) => tb.billet?.id ?? ''),
+      ),
+    [currentTrip?.tripBillets],
   );
-  const [selected, setSelected] = useState<
-    Array<{ billetId: string; layerIndex: number; positionIndex: number }>
-  >([]);
+  
+  const [selected, setSelected] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -56,41 +66,25 @@ export const AssignTripBilletsDialog = ({
   const toggle = (billetId: string) => {
     if (alreadyAssigned.has(billetId)) return;
     setSelected((prev) => {
-      const existing = prev.find((p) => p.billetId === billetId);
-      if (existing) {
-        return prev.filter((p) => p.billetId !== billetId);
+      if (prev.includes(billetId)) {
+        return prev.filter((id) => id !== billetId);
       }
-      return [...prev, { billetId, layerIndex: 0, positionIndex: 0 }];
+      return [...prev, billetId];
     });
   };
 
-  const updateField = (
-    billetId: string,
-    key: 'layerIndex' | 'positionIndex',
-    value: number,
-  ) => {
-    setSelected((prev) =>
-      prev.map((item) =>
-        item.billetId === billetId ? { ...item, [key]: value } : item,
-      ),
-    );
-  };
-
-  const handleAssign = async () => {
-    if (!trip) return;
-    if (!selected.length) {
-      setError(t('logistics.trips.assign.validation.noBillets'));
-      return;
-    }
+  const handleSave = async () => {
+    if (!currentTrip) return;
     setError(null);
     try {
-      for (const item of selected) {
-        await assignMutation.mutateAsync({
-          tripId: trip.id,
-          billetId: item.billetId,
-          layerIndex: item.layerIndex,
-          positionIndex: item.positionIndex,
-        });
+      // Добавляем новые болванки
+      for (const billetId of selected) {
+        if (!alreadyAssigned.has(billetId)) {
+          await assignMutation.mutateAsync({
+            tripId: currentTrip.id,
+            billetId,
+          });
+        }
       }
       onClose();
     } catch (err: any) {
@@ -100,11 +94,25 @@ export const AssignTripBilletsDialog = ({
     }
   };
 
+  const handleRemove = async (billetId: string) => {
+    if (!currentTrip) return;
+    try {
+      await removeMutation.mutateAsync({
+        tripId: currentTrip.id,
+        billetId,
+      });
+    } catch (err: any) {
+      const message =
+        err?.response?.data?.message || err?.message || 'Failed to remove billet';
+      setError(Array.isArray(message) ? message.join(', ') : String(message));
+    }
+  };
+
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="md">
       <DialogTitle>
         {t('logistics.trips.assign.title')}{' '}
-        {trip ? trip.machine?.registrationNumber : ''}
+        {currentTrip ? currentTrip.machine?.registrationNumber : ''}
       </DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
@@ -116,23 +124,19 @@ export const AssignTripBilletsDialog = ({
           <Typography variant="body2" color="text.secondary">
             {t('logistics.trips.assign.helper')}
           </Typography>
-          {trip?.tripBillets && trip.tripBillets.length > 0 && (
+          {currentTrip?.tripBillets && currentTrip.tripBillets.length > 0 && (
             <Stack spacing={1}>
               <Typography variant="subtitle2">
                 {t('logistics.trips.assign.assigned')}
               </Typography>
               <Stack direction="row" flexWrap="wrap" gap={1}>
-                {trip.tripBillets.map((tb) => (
+                {currentTrip.tripBillets.map((tb) => (
                   <Chip
                     key={tb.billet?.id ?? tb.id}
                     label={tb.billet?.barcode ?? tb.billet?.id?.slice(0, 8) ?? '—'}
                     onDelete={
                       tb.billet?.id
-                        ? () =>
-                            removeMutation.mutate({
-                              tripId: trip.id,
-                              billetId: tb.billet!.id,
-                            })
+                        ? () => handleRemove(tb.billet!.id)
                         : undefined
                     }
                     disabled={removeMutation.isPending}
@@ -147,52 +151,24 @@ export const AssignTripBilletsDialog = ({
                 <TableCell />
                 <TableCell>{t('billets.table.barcode')}</TableCell>
                 <TableCell>{t('billets.table.mass')}</TableCell>
-                <TableCell>{t('logistics.trips.assign.layer')}</TableCell>
-                <TableCell>{t('logistics.trips.assign.position')}</TableCell>
                 <TableCell>{t('logistics.trips.assign.already')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {billets?.map((billet) => {
-                const current = selected.find((s) => s.billetId === billet.id);
+                const isSelected = selected.includes(billet.id);
                 const isAssigned = alreadyAssigned.has(billet.id);
                 return (
                   <TableRow key={billet.id} hover>
                     <TableCell padding="checkbox">
                       <Checkbox
-                        checked={!!current || isAssigned}
+                        checked={isSelected || isAssigned}
                         onChange={() => toggle(billet.id)}
                         disabled={isAssigned}
                       />
                     </TableCell>
                     <TableCell>{billet.barcode ?? billet.id.slice(0, 8)}</TableCell>
                     <TableCell>{billet.massKg.toLocaleString()} kg</TableCell>
-                    <TableCell>
-                      <TextField
-                        size="small"
-                        type="number"
-                        inputProps={{ min: 0 }}
-                        value={current?.layerIndex ?? 0}
-                        onChange={(e) =>
-                          updateField(billet.id, 'layerIndex', Number(e.target.value))
-                        }
-                        disabled={!current || isAssigned}
-                        sx={{ width: 90 }}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <TextField
-                        size="small"
-                        type="number"
-                        inputProps={{ min: 0 }}
-                        value={current?.positionIndex ?? 0}
-                        onChange={(e) =>
-                          updateField(billet.id, 'positionIndex', Number(e.target.value))
-                        }
-                        disabled={!current || isAssigned}
-                        sx={{ width: 90 }}
-                      />
-                    </TableCell>
                     <TableCell>
                       {isAssigned && (
                         <Chip
@@ -213,10 +189,10 @@ export const AssignTripBilletsDialog = ({
         <Button onClick={onClose}>{t('common.cancel')}</Button>
         <Button
           variant="contained"
-          onClick={handleAssign}
-          disabled={assignMutation.isPending || !trip}
+          onClick={handleSave}
+          disabled={assignMutation.isPending || !currentTrip}
         >
-          {t('logistics.trips.assign.submit')}
+          {t('common.save')}
         </Button>
       </DialogActions>
     </Dialog>

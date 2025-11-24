@@ -8,6 +8,8 @@ import type {
   CreateFurnacePayload,
   CreateSmeltingTaskPayload,
   CompleteTaskPayload,
+  SuggestSmeltingSlotPayload,
+  SuggestSmeltingSlotResponse,
 } from './types';
 export const fetchFurnaces = async (): Promise<Furnace[]> => {
   const { data } = await apiClient.get('/furnaces');
@@ -92,6 +94,16 @@ export const completeSmeltingTask = async (
 
 export const cancelSmeltingTask = async (id: string): Promise<SmeltingTask> => {
   const { data } = await apiClient.post(`/smelting-tasks/${id}/cancel`);
+  return data;
+};
+
+export const suggestSmeltingSlot = async (
+  payload: SuggestSmeltingSlotPayload,
+): Promise<SuggestSmeltingSlotResponse> => {
+  const { data } = await apiClient.post(
+    '/smelting-tasks/schedule/suggest',
+    payload,
+  );
   return data;
 };
 

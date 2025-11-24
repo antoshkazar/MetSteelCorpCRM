@@ -22,8 +22,17 @@ import {
   LoadingSuggestionUnassignedDto,
   LoadingSortMode,
 } from './dto/loading-suggestion.dto';
+import {
+  PlacementHistoryAction,
+  PlacementHistoryEntity,
+} from '../warehouses/entities/placement-history.entity';
+import { UserEntity } from '../users/entities/user.entity';
 
 const MM3_IN_M3 = 1_000_000_000;
+
+export interface AuthUser {
+  userId: string;
+}
 
 @Injectable()
 export class LogisticsService {
@@ -36,6 +45,10 @@ export class LogisticsService {
     private readonly tripBilletRepo: Repository<TripBilletEntity>,
     @InjectRepository(BilletEntity)
     private readonly billetRepo: Repository<BilletEntity>,
+    @InjectRepository(PlacementHistoryEntity)
+    private readonly historyRepo: Repository<PlacementHistoryEntity>,
+    @InjectRepository(UserEntity)
+    private readonly userRepo: Repository<UserEntity>,
   ) {}
 
   listMachines(): Promise<MachineEntity[]> {
@@ -93,12 +106,19 @@ export class LogisticsService {
 
   async createTrip(dto: CreateTripDto): Promise<TripEntity> {
     const machine = await this.getMachine(dto.machineId);
+    const plannedDeparture = new Date(dto.plannedDepartureAt);
+    const plannedArrival = new Date(dto.plannedArrivalAt);
+    await this.ensureMachineWindowAvailability(
+      machine.id,
+      plannedDeparture,
+      plannedArrival,
+    );
     const trip = this.tripRepo.create({
       machine,
       origin: dto.origin,
       destination: dto.destination,
-      plannedDepartureAt: new Date(dto.plannedDepartureAt),
-      plannedArrivalAt: new Date(dto.plannedArrivalAt),
+      plannedDepartureAt: plannedDeparture,
+      plannedArrivalAt: plannedArrival,
       actualDepartureAt: dto.actualDepartureAt
         ? new Date(dto.actualDepartureAt)
         : undefined,
@@ -110,10 +130,16 @@ export class LogisticsService {
       loadUtilization: 0,
     });
     const created = await this.tripRepo.save(trip);
-    return this.getTrip(created.id);
+    const full = await this.getTrip(created.id);
+    await this.syncMachineAvailability(full);
+    return full;
   }
 
-  async updateTrip(id: string, dto: UpdateTripDto): Promise<TripEntity> {
+  async updateTrip(
+    id: string,
+    dto: UpdateTripDto,
+    user?: AuthUser,
+  ): Promise<TripEntity> {
     const trip = await this.getTrip(id);
     const prevStatus = trip.status;
     if (dto.machineId && dto.machineId !== trip.machine.id) {
@@ -125,12 +151,23 @@ export class LogisticsService {
     if (dto.destination) {
       trip.destination = dto.destination;
     }
-    if (dto.plannedDepartureAt) {
-      trip.plannedDepartureAt = new Date(dto.plannedDepartureAt);
-    }
-    if (dto.plannedArrivalAt) {
-      trip.plannedArrivalAt = new Date(dto.plannedArrivalAt);
-    }
+    const plannedDeparture = dto.plannedDepartureAt
+      ? new Date(dto.plannedDepartureAt)
+      : trip.plannedDepartureAt;
+    const plannedArrival = dto.plannedArrivalAt
+      ? new Date(dto.plannedArrivalAt)
+      : trip.plannedArrivalAt;
+    const machineId = dto.machineId ?? trip.machine.id;
+
+    await this.ensureMachineWindowAvailability(
+      machineId,
+      plannedDeparture,
+      plannedArrival,
+      trip.id,
+    );
+
+    trip.plannedDepartureAt = plannedDeparture;
+    trip.plannedArrivalAt = plannedArrival;
     if (dto.actualDepartureAt) {
       trip.actualDepartureAt = new Date(dto.actualDepartureAt);
     }
@@ -143,7 +180,8 @@ export class LogisticsService {
     await this.tripRepo.save(trip);
     const updated = await this.getTrip(id);
     if (dto.status && dto.status !== prevStatus) {
-      await this.updateBilletStatusesForTrip(updated);
+      await this.updateBilletStatusesForTrip(updated, user);
+      await this.syncMachineAvailability(updated);
     }
     return updated;
   }
@@ -156,6 +194,7 @@ export class LogisticsService {
   async assignBilletToTrip(
     tripId: string,
     dto: AssignTripBilletDto,
+    user?: AuthUser,
   ): Promise<TripEntity> {
     const trip = await this.tripRepo.findOne({
       where: { id: tripId },
@@ -172,12 +211,7 @@ export class LogisticsService {
         'Cannot modify a completed or cancelled trip',
       );
     }
-    const billet = await this.billetRepo.findOne({
-      where: { id: dto.billetId },
-    });
-    if (!billet) {
-      throw new NotFoundException(`Billet ${dto.billetId} not found`);
-    }
+    const billet = await this.loadBilletWithLocation(dto.billetId);
     if (billet.status === BilletStatus.SHIPPED) {
       throw new BadRequestException('Billet already shipped');
     }
@@ -199,20 +233,55 @@ export class LogisticsService {
     await this.tripBilletRepo.save(assignment);
     billet.status = BilletStatus.LOADING;
     await this.billetRepo.save(billet);
+    await this.logHistoryEntry(billet, PlacementHistoryAction.TRIP_ASSIGNED, {
+      trip,
+      userId: user?.userId,
+      comment: `Assigned to ${this.describeTrip(trip)}`,
+    });
     return this.recalculateTripUtilization(tripId);
   }
 
   async removeBilletFromTrip(
     tripId: string,
     billetId: string,
+    user?: AuthUser,
   ): Promise<TripEntity> {
-    const result = await this.tripBilletRepo.delete({
-      trip: { id: tripId },
-      billet: { id: billetId },
+    const trip = await this.tripRepo.findOne({
+      where: { id: tripId },
+      relations: { machine: true },
     });
-    if (!result.affected) {
+    if (!trip) {
+      throw new NotFoundException(`Trip ${tripId} not found`);
+    }
+    const assignment = await this.tripBilletRepo.findOne({
+      where: {
+        trip: { id: tripId },
+        billet: { id: billetId },
+      },
+      relations: [
+        'billet',
+        'billet.currentZone',
+        'billet.currentCell',
+        'billet.currentCell.zone',
+      ],
+    });
+    if (!assignment) {
       throw new NotFoundException('Billet not found in trip');
     }
+    await this.tripBilletRepo.delete({ id: assignment.id });
+    if (assignment.billet.status !== BilletStatus.SHIPPED) {
+      assignment.billet.status = BilletStatus.ON_WAREHOUSE;
+      await this.billetRepo.save(assignment.billet);
+    }
+    await this.logHistoryEntry(
+      assignment.billet,
+      PlacementHistoryAction.TRIP_REMOVED,
+      {
+        trip,
+        userId: user?.userId,
+        comment: `Removed from ${this.describeTrip(trip)}`,
+      },
+    );
     return this.recalculateTripUtilization(tripId);
   }
 
@@ -455,26 +524,188 @@ export class LogisticsService {
     });
   }
 
-  private async updateBilletStatusesForTrip(trip: TripEntity) {
-    const billetIds =
-      trip.tripBillets?.map((tb) => tb.billet?.id).filter(Boolean) ?? [];
-    if (!billetIds.length) return;
-
-    let targetStatus: BilletStatus | null = null;
-    if (
-      trip.status === TripStatus.IN_PROGRESS ||
-      trip.status === TripStatus.COMPLETED
-    ) {
-      targetStatus = BilletStatus.SHIPPED;
-    } else if (trip.status === TripStatus.CANCELLED) {
-      targetStatus = BilletStatus.LOADING;
+  private async updateBilletStatusesForTrip(
+    trip: TripEntity,
+    user?: AuthUser,
+  ) {
+    const assignments = await this.tripBilletRepo.find({
+      where: { trip: { id: trip.id } },
+      relations: [
+        'billet',
+        'billet.currentZone',
+        'billet.currentCell',
+        'billet.currentCell.zone',
+      ],
+    });
+    if (!assignments.length) {
+      return;
     }
 
-    if (!targetStatus) return;
+    const targetStatus = this.getTargetBilletStatus(trip.status);
+    if (!targetStatus) {
+      return;
+    }
+
+    const historyAction = this.getHistoryActionForTripStatus(trip.status);
+    const comment = this.describeTripStatusComment(trip.status);
 
     await this.billetRepo.update(
-      { id: In(billetIds as string[]) },
+      { id: In(assignments.map((a) => a.billet.id)) },
       { status: targetStatus },
     );
+
+    if (!historyAction) {
+      return;
+    }
+
+    await Promise.all(
+      assignments.map((assignment) =>
+        this.logHistoryEntry(assignment.billet, historyAction, {
+          trip,
+          userId: user?.userId,
+          comment,
+        }),
+      ),
+    );
+  }
+
+  private getTargetBilletStatus(status: TripStatus): BilletStatus | null {
+    if (
+      status === TripStatus.IN_PROGRESS ||
+      status === TripStatus.COMPLETED
+    ) {
+      return BilletStatus.SHIPPED;
+    }
+    if (status === TripStatus.CANCELLED) {
+      return BilletStatus.LOADING;
+    }
+    return null;
+  }
+
+  private getHistoryActionForTripStatus(
+    status: TripStatus,
+  ): PlacementHistoryAction | null {
+    switch (status) {
+      case TripStatus.IN_PROGRESS:
+        return PlacementHistoryAction.TRIP_STATUS_IN_PROGRESS;
+      case TripStatus.COMPLETED:
+        return PlacementHistoryAction.TRIP_STATUS_COMPLETED;
+      case TripStatus.CANCELLED:
+        return PlacementHistoryAction.TRIP_STATUS_CANCELLED;
+      default:
+        return null;
+    }
+  }
+
+  private describeTripStatusComment(status: TripStatus): string {
+    switch (status) {
+      case TripStatus.IN_PROGRESS:
+        return 'Trip started';
+      case TripStatus.COMPLETED:
+        return 'Trip completed';
+      case TripStatus.CANCELLED:
+        return 'Trip cancelled';
+      default:
+        return '';
+    }
+  }
+
+  private describeTrip(trip: TripEntity): string {
+    const reg = trip.machine?.registrationNumber;
+    const type = trip.machine?.machineType;
+    const label = [reg, type].filter(Boolean).join(' · ');
+    return label || `Trip ${trip.id}`;
+  }
+
+  private async loadBilletWithLocation(id: string): Promise<BilletEntity> {
+    const billet = await this.billetRepo.findOne({
+      where: { id },
+      relations: ['currentZone', 'currentCell', 'currentCell.zone'],
+    });
+    if (!billet) {
+      throw new NotFoundException(`Billet ${id} not found`);
+    }
+    return billet;
+  }
+
+  private async logHistoryEntry(
+    billet: BilletEntity,
+    action: PlacementHistoryAction,
+    params: { userId?: string; trip?: TripEntity | null; comment?: string },
+  ) {
+    const user = await this.loadUser(params.userId);
+    const entry = this.historyRepo.create({
+      billet,
+      fromZone: billet.currentZone ?? null,
+      toZone: billet.currentZone ?? null,
+      fromCell: billet.currentCell ?? null,
+      toCell: billet.currentCell ?? null,
+      trip: params.trip ?? null,
+      user,
+      comment: params.comment,
+      action,
+    });
+    await this.historyRepo.save(entry);
+  }
+
+  private async loadUser(userId?: string): Promise<UserEntity | null> {
+    if (!userId) {
+      return null;
+    }
+    const user = await this.userRepo.findOne({ where: { id: userId } });
+    return user ?? null;
+  }
+
+  private async syncMachineAvailability(trip: TripEntity) {
+    if (!trip.machine?.id) return;
+    const desiredStatus =
+      trip.status === TripStatus.IN_PROGRESS
+        ? MachineStatus.IN_TRIP
+        : MachineStatus.AVAILABLE;
+    await this.machineRepo.update(
+      { id: trip.machine.id },
+      { status: desiredStatus },
+    );
+  }
+
+  private async ensureMachineWindowAvailability(
+    machineId: string,
+    plannedDeparture: Date,
+    plannedArrival: Date,
+    excludeTripId?: string,
+  ) {
+    if (!plannedDeparture || !plannedArrival) {
+      throw new BadRequestException('Planned dates are required');
+    }
+    if (plannedArrival <= plannedDeparture) {
+      throw new BadRequestException(
+        'Planned arrival must be after planned departure',
+      );
+    }
+
+    const qb = this.tripRepo
+      .createQueryBuilder('trip')
+      .where('trip.machine_id = :machineId', { machineId })
+      .andWhere('trip.status NOT IN (:...statuses)', {
+        statuses: [TripStatus.CANCELLED, TripStatus.COMPLETED],
+      })
+      .andWhere(
+        'trip.plannedDepartureAt < :newEnd AND trip.plannedArrivalAt > :newStart',
+        {
+          newStart: plannedDeparture,
+          newEnd: plannedArrival,
+        },
+      );
+
+    if (excludeTripId) {
+      qb.andWhere('trip.id <> :excludeTripId', { excludeTripId });
+    }
+
+    const overlapCount = await qb.getCount();
+    if (overlapCount > 0) {
+      throw new BadRequestException(
+        'Selected machine already has trips in this time window',
+      );
+    }
   }
 }

@@ -35,8 +35,10 @@ interface Props {
   isLoading: boolean;
 }
 
-const formatDate = (value: string) =>
-  format(new Date(value), 'dd MMM HH:mm');
+const formatDate = (value?: string | null) => {
+  if (!value) return '—';
+  return format(new Date(value), 'dd MMM HH:mm');
+};
 
 export const TaskList = ({ tasks, isLoading }: Props) => {
   const { t } = useLocale();
@@ -127,6 +129,8 @@ export const TaskList = ({ tasks, isLoading }: Props) => {
               <TableCell>{t('smelting.tasks.columns.alloy')}</TableCell>
               <TableCell>{t('smelting.tasks.columns.responsible')}</TableCell>
               <TableCell>{t('smelting.tasks.columns.window')}</TableCell>
+              <TableCell>{t('smelting.tasks.table.actualStart')}</TableCell>
+              <TableCell>{t('smelting.tasks.table.actualEnd')}</TableCell>
               <TableCell>{t('smelting.tasks.columns.volume')}</TableCell>
               <TableCell>{t('smelting.tasks.columns.status')}</TableCell>
               <TableCell align="right">{t('common.actions')}</TableCell>
@@ -168,6 +172,8 @@ export const TaskList = ({ tasks, isLoading }: Props) => {
                   {formatDate(task.plannedStartAt)} →{' '}
                   {formatDate(task.plannedEndAt)}
                 </TableCell>
+                <TableCell>{formatDate(task.actualStartAt)}</TableCell>
+                <TableCell>{formatDate(task.actualEndAt)}</TableCell>
                 <TableCell>
                   {task.plannedVolumeM3.toLocaleString()} m³ ·{' '}
                   {task.plannedMassKg.toLocaleString()} kg

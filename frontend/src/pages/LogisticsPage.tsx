@@ -4,7 +4,6 @@ import { useLocale } from '../i18n';
 import { useMachines, useTrips } from '../features/logistics/hooks';
 import { MachinesTable } from '../features/logistics/components/MachinesTable';
 import { TripsTable } from '../features/logistics/components/TripsTable';
-import { LoadingSuggestionPanel } from '../features/logistics/components/LoadingSuggestionPanel';
 import { useBillets } from '../features/billets/hooks';
 import { MachineFormDialog } from '../features/logistics/components/MachineFormDialog';
 import { TripFormDialog } from '../features/logistics/components/TripFormDialog';
@@ -21,7 +20,7 @@ const LogisticsPage = () => {
   const [selectedTrip, setSelectedTrip] = useState<Trip | null>(null);
   const { data: machines, isLoading: machinesLoading } = useMachines();
   const { data: trips, isLoading: tripsLoading } = useTrips();
-  const { data: billets, isLoading: billetsLoading } = useBillets({
+  const { data: billets } = useBillets({
     status: 'ON_WAREHOUSE',
   });
 
@@ -31,11 +30,6 @@ const LogisticsPage = () => {
       description={t('pages.logistics.description')}
     >
       <Stack spacing={3}>
-        <LoadingSuggestionPanel
-          billets={billets}
-          machines={machines}
-          isBilletsLoading={billetsLoading}
-        />
         <MachinesTable
           machines={machines}
           isLoading={machinesLoading}

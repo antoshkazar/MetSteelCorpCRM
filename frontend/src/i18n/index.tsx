@@ -568,8 +568,6 @@ const translations: Record<Locale, Record<string, string>> = {
     'orders.attach.title': 'Привязка рейсов к заказу',
     'orders.attach.submit': 'Привязать',
     'orders.attach.validation.noTrips': 'Выберите хотя бы один рейс.',
-    'orders.fields.status': 'Статус заказа',
-    'orders.fields.paymentStatus': 'Статус оплаты',
     'orders.details.billets': 'Болванки в заказе',
     'orders.details.trips': 'Рейсы заказа',
     'orders.details.noBillets': 'Болванки не назначены',

@@ -48,6 +48,8 @@ export const useCreateTrip = () => {
     mutationFn: (payload: CreateTripPayload) => createTrip(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: keys.trips });
+      // Also invalidate machines since trip creation affects machine availability
+      queryClient.invalidateQueries({ queryKey: keys.machines });
     },
   });
 };
@@ -89,6 +91,8 @@ export const useUpdateTrip = () => {
     }) => updateTrip(id, payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: keys.trips });
+      // Also invalidate machines since trip status changes affect machine status
+      queryClient.invalidateQueries({ queryKey: keys.machines });
     },
   });
 };

@@ -131,7 +131,7 @@ export class LogisticsService {
     });
     const created = await this.tripRepo.save(trip);
     const full = await this.getTrip(created.id);
-    await this.syncMachineAvailability(full);
+    await this.syncMachineAvailabilityForMachine(machine.id);
     return full;
   }
 
@@ -142,6 +142,8 @@ export class LogisticsService {
   ): Promise<TripEntity> {
     const trip = await this.getTrip(id);
     const prevStatus = trip.status;
+    const prevMachineId = trip.machine.id;
+    
     if (dto.machineId && dto.machineId !== trip.machine.id) {
       trip.machine = await this.getMachine(dto.machineId);
     }
@@ -168,27 +170,55 @@ export class LogisticsService {
 
     trip.plannedDepartureAt = plannedDeparture;
     trip.plannedArrivalAt = plannedArrival;
-    if (dto.actualDepartureAt) {
-      trip.actualDepartureAt = new Date(dto.actualDepartureAt);
+    if (dto.actualDepartureAt !== undefined) {
+      trip.actualDepartureAt = dto.actualDepartureAt
+        ? new Date(dto.actualDepartureAt)
+        : null;
     }
-    if (dto.actualArrivalAt) {
-      trip.actualArrivalAt = new Date(dto.actualArrivalAt);
+    if (dto.actualArrivalAt !== undefined) {
+      trip.actualArrivalAt = dto.actualArrivalAt
+        ? new Date(dto.actualArrivalAt)
+        : null;
     }
-    if (dto.status) {
+    
+    // Auto-update status based on actual times if status not explicitly set
+    if (!dto.status) {
+      if (trip.actualArrivalAt) {
+        trip.status = TripStatus.COMPLETED;
+      } else if (trip.actualDepartureAt) {
+        trip.status = TripStatus.IN_PROGRESS;
+      }
+    } else {
       trip.status = dto.status;
     }
+    
     await this.tripRepo.save(trip);
     const updated = await this.getTrip(id);
-    if (dto.status && dto.status !== prevStatus) {
+    
+    const statusChanged = updated.status !== prevStatus;
+    const machineChanged = machineId !== prevMachineId;
+    
+    if (statusChanged) {
       await this.updateBilletStatusesForTrip(updated, user);
-      await this.syncMachineAvailability(updated);
     }
+    
+    // Sync machine availability for both old and new machine if machine changed
+    if (machineChanged) {
+      await this.syncMachineAvailabilityForMachine(prevMachineId);
+      await this.syncMachineAvailabilityForMachine(machineId);
+    } else if (statusChanged || dto.actualDepartureAt !== undefined || dto.actualArrivalAt !== undefined) {
+      await this.syncMachineAvailabilityForMachine(machineId);
+    }
+    
     return updated;
   }
 
   async deleteTrip(id: string): Promise<void> {
-    await this.getTrip(id);
+    const trip = await this.getTrip(id);
+    const machineId = trip.machine.id;
     await this.tripRepo.delete(id);
+    // Sync machine availability after deletion
+    await this.syncMachineAvailabilityForMachine(machineId);
   }
 
   async assignBilletToTrip(
@@ -656,16 +686,59 @@ export class LogisticsService {
     return user ?? null;
   }
 
-  private async syncMachineAvailability(trip: TripEntity) {
-    if (!trip.machine?.id) return;
+  /**
+   * Syncs machine availability based on ALL trips for that machine.
+   * Machine is IN_TRIP if ANY active trip is IN_PROGRESS.
+   * Otherwise, machine is AVAILABLE (unless in MAINTENANCE).
+   */
+  private async syncMachineAvailabilityForMachine(machineId: string) {
+    const machine = await this.machineRepo.findOne({ where: { id: machineId } });
+    if (!machine) return;
+    
+    // Don't change status if machine is in maintenance
+    if (machine.status === MachineStatus.MAINTENANCE) return;
+    
+    // Find all active trips (not cancelled or completed) for this machine
+    const activeTrips = await this.tripRepo.find({
+      where: {
+        machine: { id: machineId },
+        status: In([
+          TripStatus.PLANNED,
+          TripStatus.APPROVED,
+          TripStatus.IN_PROGRESS,
+        ]),
+      },
+    });
+    
+    // Check if any trip is IN_PROGRESS
+    const hasInProgressTrip = activeTrips.some(
+      (trip) => trip.status === TripStatus.IN_PROGRESS,
+    );
+    
+    // Also check if any trip has actualDepartureAt but status wasn't updated
+    const hasActualDeparture = activeTrips.some(
+      (trip) => trip.actualDepartureAt && !trip.actualArrivalAt,
+    );
+    
     const desiredStatus =
-      trip.status === TripStatus.IN_PROGRESS
+      hasInProgressTrip || hasActualDeparture
         ? MachineStatus.IN_TRIP
         : MachineStatus.AVAILABLE;
-    await this.machineRepo.update(
-      { id: trip.machine.id },
-      { status: desiredStatus },
-    );
+    
+    if (machine.status !== desiredStatus) {
+      await this.machineRepo.update(
+        { id: machineId },
+        { status: desiredStatus },
+      );
+    }
+  }
+  
+  /**
+   * Legacy method for backward compatibility - now delegates to syncMachineAvailabilityForMachine
+   */
+  private async syncMachineAvailability(trip: TripEntity) {
+    if (!trip.machine?.id) return;
+    await this.syncMachineAvailabilityForMachine(trip.machine.id);
   }
 
   private async ensureMachineWindowAvailability(

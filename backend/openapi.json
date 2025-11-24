@@ -1,0 +1,10 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Steel Plant API",
+    "description": "Placeholder OpenAPI spec. Regenerate with `npm run export:openapi` while the backend boots against a running Postgres instance.",
+    "version": "1.0.0"
+  },
+  "paths": {},
+  "components": {}
+}

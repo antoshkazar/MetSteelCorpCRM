@@ -38,7 +38,7 @@ export const useUpdateBilletStatus = () => {
 
       return { previousQueries };
     },
-    onError: (err, variables, context) => {
+    onError: (_err, _variables, context) => {
       // Откатываем изменения в случае ошибки
       if (context?.previousQueries) {
         context.previousQueries.forEach(([queryKey, data]) => {
@@ -58,4 +58,3 @@ export const useDeleteBillet = () => {
     },
   });
 };
-

@@ -29,7 +29,9 @@ export const updateTrip = async (
   tripId: string,
   payload: UpdateTripPayload,
 ) => {
+  console.log(`[API] Updating trip ${tripId} with payload:`, payload);
   const { data } = await apiClient.patch(`/logistics/trips/${tripId}`, payload);
+  console.log(`[API] Trip update response:`, data);
   return data;
 };
 

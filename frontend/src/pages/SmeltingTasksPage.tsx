@@ -14,45 +14,10 @@ const SmeltingTasksPage = () => {
   const { data: furnaces } = useFurnaces();
   const { data: alloys } = useAlloyTypes();
   const [filters, setFilters] = useState<SmeltingFilters>({ status: 'ALL' });
-  const { data: allTasks, isLoading } = useSmeltingTasks({});
+  const { data: allTasks, isLoading } = useSmeltingTasks(filters);
 
-  const filteredTasks = useMemo(() => {
-    if (!allTasks) return [];
-    
-    return allTasks.filter((task: SmeltingTask) => {
-      if (filters.furnaceId && task.furnaceId !== filters.furnaceId) {
-        return false;
-      }
-      
-      if (filters.alloyTypeId && task.alloyTypeId !== filters.alloyTypeId) {
-        return false;
-      }
-      
-      if (filters.status && filters.status !== 'ALL' && task.status !== filters.status) {
-        return false;
-      }
-      
-      if (filters.dateFrom) {
-        const taskDate = new Date(task.plannedStartAt);
-        const filterDate = new Date(filters.dateFrom);
-        filterDate.setHours(0, 0, 0, 0);
-        if (taskDate < filterDate) {
-          return false;
-        }
-      }
-      
-      if (filters.dateTo) {
-        const taskDate = new Date(task.plannedStartAt);
-        const filterDate = new Date(filters.dateTo);
-        filterDate.setHours(23, 59, 59, 999);
-        if (taskDate > filterDate) {
-          return false;
-        }
-      }
-      
-      return true;
-    });
-  }, [allTasks, filters]);
+  // Tasks are now filtered on the server side
+  const filteredTasks = allTasks || [];
 
   return (
     <Stack spacing={3}>

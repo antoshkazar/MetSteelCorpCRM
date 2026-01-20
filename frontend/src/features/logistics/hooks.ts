@@ -90,9 +90,13 @@ export const useUpdateTrip = () => {
       payload: UpdateTripPayload;
     }) => updateTrip(id, payload),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: keys.trips });
-      // Also invalidate machines since trip status changes affect machine status
-      queryClient.invalidateQueries({ queryKey: keys.machines });
+      console.log('[HOOKS] Trip updated, invalidating queries...');
+      // Force refetch instead of just invalidating
+      queryClient.refetchQueries({ queryKey: keys.trips });
+      queryClient.refetchQueries({ queryKey: keys.machines });
+    },
+    onError: (error) => {
+      console.error('[HOOKS] Trip update failed:', error);
     },
   });
 };

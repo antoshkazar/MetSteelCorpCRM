@@ -140,7 +140,9 @@ export class LogisticsService {
     dto: UpdateTripDto,
     user?: AuthUser,
   ): Promise<TripEntity> {
+    console.log(`[DEBUG] Updating trip ${id} with payload:`, JSON.stringify(dto, null, 2));
     const trip = await this.getTrip(id);
+    console.log(`[DEBUG] Current trip status: ${trip.status}`);
     const prevStatus = trip.status;
     const prevMachineId = trip.machine.id;
     
@@ -153,23 +155,32 @@ export class LogisticsService {
     if (dto.destination) {
       trip.destination = dto.destination;
     }
-    const plannedDeparture = dto.plannedDepartureAt
-      ? new Date(dto.plannedDepartureAt)
-      : trip.plannedDepartureAt;
-    const plannedArrival = dto.plannedArrivalAt
-      ? new Date(dto.plannedArrivalAt)
-      : trip.plannedArrivalAt;
     const machineId = dto.machineId ?? trip.machine.id;
 
-    await this.ensureMachineWindowAvailability(
-      machineId,
-      plannedDeparture,
-      plannedArrival,
-      trip.id,
-    );
-
-    trip.plannedDepartureAt = plannedDeparture;
-    trip.plannedArrivalAt = plannedArrival;
+    // Only check machine availability if machine, departure or arrival times are being changed
+    const needsAvailabilityCheck = 
+      dto.machineId || 
+      dto.plannedDepartureAt || 
+      dto.plannedArrivalAt;
+      
+    if (needsAvailabilityCheck) {
+      const plannedDeparture = dto.plannedDepartureAt
+        ? new Date(dto.plannedDepartureAt)
+        : trip.plannedDepartureAt;
+      const plannedArrival = dto.plannedArrivalAt
+        ? new Date(dto.plannedArrivalAt)
+        : trip.plannedArrivalAt;
+        
+      await this.ensureMachineWindowAvailability(
+        machineId,
+        plannedDeparture,
+        plannedArrival,
+        trip.id,
+      );
+      
+      trip.plannedDepartureAt = plannedDeparture;
+      trip.plannedArrivalAt = plannedArrival;
+    }
     if (dto.actualDepartureAt !== undefined) {
       trip.actualDepartureAt = dto.actualDepartureAt
         ? new Date(dto.actualDepartureAt)
@@ -183,20 +194,30 @@ export class LogisticsService {
     
     // Auto-update status based on actual times if status not explicitly set
     if (!dto.status) {
+      console.log(`[DEBUG] No status in DTO, checking actual times...`);
       if (trip.actualArrivalAt) {
+        console.log(`[DEBUG] Setting status to COMPLETED due to actualArrivalAt`);
         trip.status = TripStatus.COMPLETED;
       } else if (trip.actualDepartureAt) {
+        console.log(`[DEBUG] Setting status to IN_PROGRESS due to actualDepartureAt`);
         trip.status = TripStatus.IN_PROGRESS;
       }
     } else {
+      console.log(`[DEBUG] Setting status from DTO: ${dto.status}`);
       trip.status = dto.status;
     }
     
-    await this.tripRepo.save(trip);
+    console.log(`[DEBUG] Saving trip with status: ${trip.status}`);
+    const savedTrip = await this.tripRepo.save(trip);
+    console.log(`[DEBUG] Saved trip status: ${savedTrip.status}`);
+    
     const updated = await this.getTrip(id);
+    console.log(`[DEBUG] Updated trip status after getTrip: ${updated.status}`);
     
     const statusChanged = updated.status !== prevStatus;
     const machineChanged = machineId !== prevMachineId;
+    console.log(`[DEBUG] Status changed: ${statusChanged} (${prevStatus} -> ${updated.status})`);
+    console.log(`[DEBUG] Machine changed: ${machineChanged}`);
     
     if (statusChanged) {
       await this.updateBilletStatusesForTrip(updated, user);
@@ -210,6 +231,7 @@ export class LogisticsService {
       await this.syncMachineAvailabilityForMachine(machineId);
     }
     
+    console.log(`[DEBUG] Returning updated trip with status: ${updated.status}`);
     return updated;
   }
 

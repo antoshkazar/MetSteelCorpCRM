@@ -10,14 +10,15 @@ import {
   Typography,
   CircularProgress,
   Button,
-  TextField,
+  Select,
   MenuItem,
 } from '@mui/material';
 import { format } from 'date-fns';
-import type { Trip } from '../types';
+import type { Trip, TripStatus } from '../types';
 import { useLocale } from '../../../i18n';
 import { useUpdateTrip } from '../hooks';
 import { useMemo } from 'react';
+import { getTripStatusSelectStyles } from '../utils';
 
 interface Props {
   trips?: Trip[];
@@ -73,8 +74,19 @@ export const TripsTable = ({
     }
   };
 
-  const handleStatusChange = (tripId: string, status: string) => {
-    updateTripMutation.mutate({ id: tripId, payload: { status: status as any } });
+  const handleStatusChange = (tripId: string, status: TripStatus) => {
+    console.log(`[FRONTEND] Changing trip ${tripId} status to:`, status);
+    updateTripMutation.mutate(
+      { id: tripId, payload: { status } },
+      {
+        onSuccess: (data) => {
+          console.log(`[FRONTEND] Trip updated successfully:`, data);
+        },
+        onError: (error) => {
+          console.error(`[FRONTEND] Failed to update trip:`, error);
+        },
+      }
+    );
   };
 
   return (
@@ -151,25 +163,44 @@ export const TripsTable = ({
                     {formatDate(trip.plannedArrivalAt)}
                   </TableCell>
                   <TableCell>
-                    <Chip
-                      size="small"
-                      label={t(`logistics.trips.status.${trip.status}`)}
-                      color={statusChipColor(trip.status)}
-                      sx={{ mr: 1 }}
-                    />
-                    <TextField
-                      select
-                      size="small"
-                      value={trip.status}
-                      onChange={(e) => handleStatusChange(trip.id, e.target.value)}
-                      sx={{ width: 150 }}
-                    >
-                      {statusOptions.map((status) => (
-                        <MenuItem key={status} value={status}>
-                          {t(`logistics.trips.status.${status}`)}
-                        </MenuItem>
-                      ))}
-                    </TextField>
+                    {(() => {
+                      const statusStyles = getTripStatusSelectStyles(trip.status);
+                      return (
+                        <Select
+                          size="small"
+                          value={trip.status}
+                          onChange={(e) => handleStatusChange(trip.id, e.target.value as TripStatus)}
+                          disabled={updateTripMutation.isPending}
+                          sx={{
+                            minWidth: 140,
+                            fontSize: 12,
+                            '& .MuiSelect-select': {
+                              color: statusStyles.color,
+                              bgcolor: statusStyles.bgcolor,
+                              borderRadius: 1,
+                              py: 0.5,
+                              px: 1,
+                              fontWeight: 500,
+                            },
+                            '& .MuiSelect-icon': {
+                              color: statusStyles.color,
+                            },
+                            '&:hover .MuiSelect-select': {
+                              bgcolor: statusStyles.hoverBgcolor || statusStyles.bgcolor,
+                            },
+                            '&.Mui-focused .MuiSelect-select': {
+                              bgcolor: statusStyles.hoverBgcolor || statusStyles.bgcolor,
+                            },
+                          }}
+                        >
+                          {statusOptions.map((status) => (
+                            <MenuItem key={status} value={status}>
+                              {t(`logistics.trips.status.${status}`)}
+                            </MenuItem>
+                          ))}
+                        </Select>
+                      );
+                    })()}
                   </TableCell>
                 <TableCell>
                   <Typography variant="body2">

@@ -99,6 +99,7 @@ export class LogisticsController {
     @Body() dto: UpdateTripDto,
     @Req() req: Request,
   ) {
+    console.log(`[CONTROLLER] PATCH /trips/${id} with body:`, dto);
     return this.logisticsService.updateTrip(id, dto, this.mapUser(req));
   }
 

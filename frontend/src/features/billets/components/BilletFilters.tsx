@@ -7,13 +7,14 @@ import {
 } from '@mui/material';
 import type { ChangeEvent } from 'react';
 import { useLocale } from '../../../i18n';
-import type { AlloyType } from '../../smelting/types';
+import type { AlloyType, SmeltingTask } from '../../smelting/types';
 import type { BilletFilters as BilletFiltersModel, BilletStatus } from '../types';
 
 interface Props {
   filters: BilletFiltersModel;
   onChange: (filters: BilletFiltersModel) => void;
   alloys?: AlloyType[];
+  tasks?: SmeltingTask[];
 }
 
 const statusOptions: Array<BilletStatus | 'ALL'> = [
@@ -24,7 +25,7 @@ const statusOptions: Array<BilletStatus | 'ALL'> = [
   'SHIPPED',
 ];
 
-export const BilletFiltersPanel = ({ filters, onChange, alloys }: Props) => {
+export const BilletFiltersPanel = ({ filters, onChange, alloys, tasks }: Props) => {
   const { t } = useLocale();
 
   const handleFieldChange = (
@@ -76,13 +77,20 @@ export const BilletFiltersPanel = ({ filters, onChange, alloys }: Props) => {
           ))}
         </TextField>
         <TextField
+          select
           label={t('billets.filters.task')}
           name="smeltingTaskId"
           value={filters.smeltingTaskId ?? ''}
           onChange={handleFieldChange}
-          placeholder="UUID"
           fullWidth
-        />
+        >
+          <MenuItem value="">{t('common.all')}</MenuItem>
+          {tasks?.map((task) => (
+            <MenuItem key={task.id} value={task.id}>
+              {task.furnace?.name} · {task.alloyType?.name} ({task.id.substring(0, 8)})
+            </MenuItem>
+          ))}
+        </TextField>
         <Button onClick={handleReset}>{t('common.reset')}</Button>
       </Stack>
     </Paper>
